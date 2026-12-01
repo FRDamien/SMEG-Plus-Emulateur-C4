@@ -11,7 +11,8 @@ Tout fonctionne dans l'émulateur. **Rien n'est envoyé à une vraie voiture.**
 | Apport | Fichier | Détail |
 |---|---|---|
 | Correctif du gel de l'IHM | `emu/wsl/patch_sdhc_dma.py` | Course dans le contrôleur SD émulé : la requête DMA restait haute, le DMA de la lecture suivante partait avant CMD17, et la carte restait bloquée en « sendingdata ». Résultat : lectures SD en échec et IHM figée. |
-| Calculateur de clim simulé | `emu/wsl/patch_bench_clim_ecu.py` | Lit `ETAT_PUSH_TACT` (CAN 0x364) émis par le SMEG et renvoie `ETAT_CLIM_AV` (CAN 0x350). Consignes, pulseur, A/C, AUTO, recyclage et répartition réagissent. |
+| Calculateur de clim simulé | `emu/wsl/patch_bench_clim_ecu.py` | Lit `ETAT_PUSH_TACT` (CAN 0x364) émis par le SMEG et renvoie `ETAT_CLIM_AV` (CAN 0x350). Consignes, pulseur, A/C, AUTO, recyclage, répartition et mono réagissent. |
+| Menu CLIMATISATION | `emu/wsl/populate_c4.sh` (`CLIM_OPTS`) | Fait apparaître l'onglet gauche de la page Ventilation : la combinaison d'options d'usine ne correspond à aucun menu prévu par le firmware. |
 | Message clim simulé | `emu/wsl/patch_bench_clim.py` | Ajoute `ETAT_CLIM_AV` aux messages véhicule de la machine. |
 | Profil C4 Picasso II | `emu/wsl/populate_c4.sh`, `launch_c4.sh` | Thèmes G7, skin GRAPHIC (101), marque Citroën, écran LCD combiné, page Voiture = conso + CHECK, antivol neutralisé (VIS 0xFF), français. |
 | Façade virtuelle C4 | `emu/wsl/c4_panel.py` | Touches Ventilation, Voiture, Audio, Navigation, Réglages, Internet, Téléphone, Source (codes relevés dans le firmware). |

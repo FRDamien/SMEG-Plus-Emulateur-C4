@@ -129,3 +129,20 @@ if "SMEG_BENCH_CLIM" not in (d / "mpc5121e_smeg.c").read_text():
 print("smeg_mcu_peer.h:", patch("smeg_mcu_peer.h", peer))
 print("smeg_bench_ecu.h:", patch("smeg_bench_ecu.h", ecu))
 print("mpc5121e_smeg.c:", patch("mpc5121e_smeg.c", mach))
+
+# Étape 2 : mono (ETAT_CLIM_AV D3 b6 = 1 -> mono actif, C_BCM_CLIM_STATUS::MonoZoneProcessing @01655d0c).
+# Choix de banc : touche mono = bascule ; mono actif -> consigne D = consigne G ; toucher la consigne D quitte le mono.
+f = d / "smeg_bench_ecu.h"
+t = f.read_text()
+if "SMEG_BENCH_CLIM_MONO" in t:
+    print("mono: deja applique")
+else:
+    old = "    c[0] = (c[0] & ~0x0cu) | (ac << 2);\n"
+    if t.count(old) != 1:
+        sys.exit("ancrage mono introuvable dans smeg_bench_ecu.h")
+    t = t.replace(old, "    /* SMEG_BENCH_CLIM_MONO */\n"
+                       "    if (b1 & 0x10) c[3] ^= 0x40;\n"
+                       "    if (b0 & 0x30) c[3] &= ~0x40u;\n"
+                       "    if (c[3] & 0x40) c[4] = (c[4] & 0xe0) | (c[3] & 0x1f);\n" + old)
+    f.write_text(t)
+    print("mono: applique")

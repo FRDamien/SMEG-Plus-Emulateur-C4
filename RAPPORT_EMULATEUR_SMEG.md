@@ -264,3 +264,11 @@ Codage relevé dans le firmware :
 - Choix propres au banc (non issus du firmware) : « + »/« − » depuis AUTO → vitesse 4 ; AUTO remet pulseur/répartition automatiques et A/C allumé.
 
 Tests du dépôt : 4/5 OK ; `test_gpio_board.py` échoue aussi sur le `mpc5121e_smeg.c` d'origine (indépendant de nos patchs).
+
+### 10.6 Onglet gauche de la Ventilation (menu CLIMATISATION) et mono (2026-12-01, 13 h)
+
+| Élément | Statut | Détail |
+|---|---|---|
+| Onglet gauche + menu CLIMATISATION | **Validé** | `C_HMI_CLIMATE_F1_Z0::InvokeSecondaryMenu` @024e1248 : en bizone (`type_clim`=3, `bizone_mix`=1 → config 5), seules 6 combinaisons typage/AQS/mono/arrière ont un menu (0x5209 1/1/1/1, 0x520a 1/1/1/0, 0x520b 1/0/1/0, 0x520c 1/0/0/0, 0x520d 0/0/1/0, 0x520e 1/0/1/1). Celle d'usine (1/1/0/1) n'en a pas, donc pas d'onglet. Image C4 : `CLIM_OPTS="1 0 1 0"` (0x520b), **hypothèse à confirmer** sur la voiture. Menu affiché : AUTO Soft/Normal/Fast + Mono (`climm1.png`). |
+| Mono | **Validé** | ETAT_CLIM_AV D3 b6 = 1 → mono actif (`C_BCM_CLIM_STATUS::MonoZoneProcessing`). Calculateur simulé : la touche mono bascule ; en mono, la consigne D suit G ; toucher D quitte le mono (choix de banc). |
+| Soft/Normal/Fast | **Non testé** | Commandes typage (octet 1 b1/b0, octet 2 b7) non encore simulées. |

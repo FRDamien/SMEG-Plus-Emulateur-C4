@@ -74,6 +74,17 @@ for n in names:
 c.commit(); assert c.execute('PRAGMA integrity_check').fetchone()[0]=='ok'
 print('push_present ->', [r for r in c.execute("SELECT Name,IntValue FROM UP_Keys WHERE Section='drive' AND Name LIKE '%push_present' AND IntValue=1")])
 PY5
+# 3g) Menu secondaire clim (onglet gauche de la page Ventilation). C_HMI_CLIMATE_F1_Z0::InvokeSecondaryMenu @024e1248 :
+#     bizone (type_clim 3 + bizone_mix 1) n'accepte que 6 combinaisons typage/AQS/mono/arrière ; l'usine (AQS1 mono0 arrière1)
+#     n'en fait pas partie -> pas de menu. CLIM_OPTS="typage AQS mono arriere", défaut "1 0 1 0" (menu 0x520b), hypothèse C4.
+python3 - $W/payloads/USER_DATA/user_data/sqlite/up_config.sqlite ${CLIM_OPTS-1 0 1 0} <<'PY6'
+import sqlite3,sys
+c=sqlite3.connect(sys.argv[1]); v=[int(x) for x in sys.argv[2:6]]
+for k,val in zip(('typing_mode_present','AQS_present','mono_present','rear_clim_present'),v):
+    assert c.execute("UPDATE UP_Keys SET IntValue=? WHERE Section='Air_conditioning' AND Name=? AND Idx=0",(val,k)).rowcount==1,k
+c.commit(); assert c.execute('PRAGMA integrity_check').fetchone()[0]=='ok'
+print('Air_conditioning ->', c.execute("SELECT Name,IntValue FROM UP_Keys WHERE Section='Air_conditioning' ORDER BY Name").fetchall())
+PY6
 # 4) thèmes G7 + HARMONY.INI
 python3 $W/seed_harmony_g7.py --input artifacts/phase3/nand-formatted-ok.raw --output $W/reserved.raw \
   --ini $W/payloads/SYSTEM_DATA/HARMONY.INI --skin $SKIN
