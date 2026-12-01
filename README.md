@@ -1,0 +1,45 @@
+# SMEG+ 5.43.A.R2 — émulateur QEMU, variante Citroën C4 Picasso II, et notes de rétro-ingénierie
+
+*English summary: add-ons for the [jlfernandes22/SMEG5.43.A.R2](https://github.com/jlfernandes22/SMEG5.43.A.R2) QEMU machine that runs the real PSA/Citroën SMEG+ firmware: a Citroën C4 Picasso II profile, a fix for a DMA race in the emulated SD controller that froze the UI, a simulated climate ECU so the climate page responds to touches, and reverse-engineering notes (CAN frames, config keys, addresses). No firmware is included: bring your own update package.*
+
+Ce dépôt **ne contient aucun fichier du firmware** (ni paquet de mise à jour, ni binaire, ni décompilation). Il ajoute des scripts, des correctifs et de la documentation à la machine QEMU de [jlfernandes22/SMEG5.43.A.R2](https://github.com/jlfernandes22/SMEG5.43.A.R2) (GPLv2), testée au commit `b3b2bd2`.
+
+Tout fonctionne dans l'émulateur. **Rien n'est envoyé à une vraie voiture.**
+
+## Ce qui est apporté
+
+| Apport | Fichier | Détail |
+|---|---|---|
+| Correctif du gel de l'IHM | `emu/wsl/patch_sdhc_dma.py` | Course dans le contrôleur SD émulé : la requête DMA restait haute, le DMA de la lecture suivante partait avant CMD17, et la carte restait bloquée en « sendingdata ». Résultat : lectures SD en échec et IHM figée. |
+| Calculateur de clim simulé | `emu/wsl/patch_bench_clim_ecu.py` | Lit `ETAT_PUSH_TACT` (CAN 0x364) émis par le SMEG et renvoie `ETAT_CLIM_AV` (CAN 0x350). Consignes, pulseur, A/C, AUTO, recyclage et répartition réagissent. |
+| Message clim simulé | `emu/wsl/patch_bench_clim.py` | Ajoute `ETAT_CLIM_AV` aux messages véhicule de la machine. |
+| Profil C4 Picasso II | `emu/wsl/populate_c4.sh`, `launch_c4.sh` | Thèmes G7, skin GRAPHIC (101), marque Citroën, écran LCD combiné, page Voiture = conso + CHECK, antivol neutralisé (VIS 0xFF), français. |
+| Façade virtuelle C4 | `emu/wsl/c4_panel.py` | Touches Ventilation, Voiture, Audio, Navigation, Réglages, Internet, Téléphone, Source (codes relevés dans le firmware). |
+| Outils | `emu/wsl/*.sh`, `vxsh.py`, `qmp*.py` | Lancement, attente de l'IHM, capture d'écran stable, shell VxWorks par la console série, traces GDB. |
+| Notes | `RAPPORT_EMULATEUR_SMEG.md` | Démarche, statuts (Validé / Échec / Bloqué), trames CAN, clés `up_config`, adresses de fonctions. |
+
+## Prérequis
+
+- Windows avec WSL2 (Ubuntu), ou Linux.
+- La machine QEMU de jlfernandes22 compilée dans `~/smeg/repo`, en suivant son README.
+- **Votre propre** paquet de mise à jour SMEG+ 5.43.A.R2, placé là où le README amont l'indique.
+- Ce dépôt cloné dans `C:\SMEG`, vu depuis WSL comme `/mnt/c/SMEG`. Les scripts utilisent ce chemin en dur.
+
+## Utilisation rapide (WSL)
+
+```bash
+bash /mnt/c/SMEG/emu/wsl/rebuild_qemu.sh   # applique les 3 patchs à la machine et recompile qemu-system-ppc
+bash /mnt/c/SMEG/emu/wsl/populate_c4.sh    # construit l'image NAND « C4 Picasso »
+bash /mnt/c/SMEG/emu/wsl/launch_c4.sh      # lance l'émulateur + la façade C4
+```
+
+Options de `populate_c4.sh` : `SKIN=101` (GRAPHIC), `BRAND=2` (Citroën) et `PUSH="check"` (boutons de la page Voiture ; `PUSH="check perso"` ajoute « Paramétrage véhicule »).
+
+Depuis Windows (Git Bash), passez par des scripts plutôt que des commandes en ligne, et ajoutez `MSYS_NO_PATHCONV=1` :
+`MSYS_NO_PATHCONV=1 wsl.exe -d Ubuntu -- bash /mnt/c/SMEG/emu/wsl/run_c4_bg.sh`
+
+## Avertissements
+
+- Projet personnel, sans lien avec Stellantis, PSA ou leurs fournisseurs. Les noms de marques appartiennent à leurs propriétaires.
+- Les patchs `patch_*.py` modifient du code GPLv2 : ils sont publiés sous la même licence.
+- Ne flashez rien sur un véhicule à partir de ces travaux. Les réglages ci-dessus ne concernent que l'image émulée.

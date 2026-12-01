@@ -1,0 +1,5 @@
+{
+  "0x02603fe0": ["BCM SetStatusBar", "app={w:r4+0} show={b:r5+0} zone={w:r6+0} {bt}"],
+  "0x02280598": ["HMI SetStatusBar", "app={w:r4+0} show={b:r5+0} zone={w:r6+0}"],
+  "0x024e57a8": ["CLIM Z5 GetCurrentScreenId", "{bt}"]
+}

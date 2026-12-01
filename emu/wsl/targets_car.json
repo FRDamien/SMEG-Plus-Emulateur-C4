@@ -1,0 +1,10 @@
+{
+  "0x01502338": ["CAR ProcessKey", "key={w:r4+0} {w:r4+4}"],
+  "0x0150091c": ["CAR ApplicationNotReadyFromProcessKey", ""],
+  "0x01500d98": ["CAR ApplicationReadyNotVisibleFromProcessKey", ""],
+  "0x015034c4": ["CAR SetApplicationVisibility", "app={r4} mode={r5} vis={r6} {r7} {bt}"],
+  "0x0150298c": ["CAR ChangeApplication", "app={r4} mode={r5}"],
+  "0x01502c68": ["CAR ShowApplication", ""],
+  "0x01502634": ["CAR ProcessCommand", "app={r4} cmd={r5}"],
+  "0x01505ea0": ["MENU ProcessKey", ""]
+}

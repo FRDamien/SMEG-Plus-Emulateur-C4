@@ -1,0 +1,7 @@
+{
+  "0x014ffb10": ["DS ProcessKey", "{bt}"],
+  "0x01502338": ["CAR ProcessKey", ""],
+  "0x01505ea0": ["MENU ProcessKey", ""],
+  "0x022950cc": ["FSM HandleKeyboardMessage", ""],
+  "0x02422ab0": ["TUNER HandleKeyboardMessage", ""]
+}

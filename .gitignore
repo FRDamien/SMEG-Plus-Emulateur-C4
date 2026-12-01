@@ -1,0 +1,19 @@
+# Aucun fichier du firmware ni donnée personnelle dans ce dépôt
+SMEG_PLUS_UPG/
+SMEG_PLUS_UPG*.zip
+*.bin
+*.dec
+*.out
+*.raw
+*.mot
+*.sqlite
+decomp/
+GhidraProjects/
+audit/
+photos/
+logs/
+repack/out/
+agent.md
+*.ppm
+__pycache__/
+*.pyc

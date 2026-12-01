@@ -1,0 +1,6 @@
+{
+  "0x024e0f88": ["Z0 GetCurrentScreenId", "this={r3} prev_screen={w:r3+0x58}"],
+  "0x024e57a8": ["Z5 GetCurrentScreenId", "prev={w:r3+0x58}"],
+  "0x01650708": ["CLIM_CONFIG SpyDiag", ""],
+  "0x016506b8": ["CLIM_CONFIG GetClimConfig", "type={w:r3+4} mix={b:r3+8}"]
+}

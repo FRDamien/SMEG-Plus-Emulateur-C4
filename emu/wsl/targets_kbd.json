@@ -1,0 +1,9 @@
+{
+  "0x0128c680": ["FP_KBD UpdateData", "{bt}"],
+  "0x014db850": ["KIM EvtHandlerFPKCmd", "a={r4} b={r5}"],
+  "0x014db53c": ["KIM SendFPCommandToBcmKIM", "a={r4} b={r5}"],
+  "0x014db444": ["KIM SendKeyEvent", "a={r4} b={r5} c={r6}"],
+  "0x014dd0ac": ["KIM HandleKbdEvent_NotDiag_NotEC", "a={r4}"],
+  "0x022950cc": ["FSM HandleKeyboardMessage", ""],
+  "0x01502338": ["CAR ProcessKey", ""]
+}
