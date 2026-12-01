@@ -48,7 +48,11 @@ python3 - $W/payloads/USER_DATA/user_data/sqlite/up_config.sqlite <<'PY3'
 import sqlite3,sys
 c=sqlite3.connect(sys.argv[1])
 n=c.execute("UPDATE UP_Keys SET IntValue=-1 WHERE Section='supervisor' AND Name='VIN' AND Idx BETWEEN 9 AND 16").rowcount
-assert n==8, n; c.commit()
+assert n==8, n
+# WMI « VF3 » (Peugeot) -> « VF7 » (Citroën) : le portail Internet choisit la marque d'après le VIN
+# (internet_default/portal/index.html, getTrademark : VF7 -> AC Citroën, sinon Peugeot). Idx 2 = '7'.
+assert c.execute("UPDATE UP_Keys SET IntValue=55 WHERE Section='supervisor' AND Name='VIN' AND Idx=2").rowcount==1
+c.commit()
 assert c.execute('PRAGMA integrity_check').fetchone()[0]=='ok'
 print('VIN ->', [r[0] for r in c.execute("SELECT IntValue FROM UP_Keys WHERE Section='supervisor' AND Name='VIN' ORDER BY Idx")])
 PY3
@@ -64,8 +68,8 @@ assert c.execute('PRAGMA integrity_check').fetchone()[0]=='ok'
 print('Trip_page_activation ->', c.execute("SELECT IntValue FROM UP_Keys WHERE Section='trip_computer' AND Name='Trip_page_activation'").fetchall())
 PY4
 # 3f) Boutons de la page Voiture : drive/<nom>_push_present (C_BCM_DRIVE_CONFIG::StartUp, 13 clés). Usine : presque tous à 1
-#     -> boutons empilés. Utilisateur : seulement « Check ». PUSH="check" par défaut ; PUSH="check perso" ajoute Paramétrage véhicule (grisé dans l émulateur).
-python3 - $W/payloads/USER_DATA/user_data/sqlite/up_config.sqlite "${PUSH-check}" <<'PY5'
+#     -> boutons empilés. Utilisateur : seulement « Check ». PUSH="check perso" par défaut (Check + Paramétrage véhicule, confirmé par l utilisateur 2026-12-01).
+python3 - $W/payloads/USER_DATA/user_data/sqlite/up_config.sqlite "${PUSH-check perso}" "${SPEED_LIM-0}" <<'PY5'
 import sqlite3,sys
 c=sqlite3.connect(sys.argv[1]); keep=set(sys.argv[2].split())
 names=[r[0] for r in c.execute("SELECT Name FROM UP_Keys WHERE Section='drive' AND Name LIKE '%\\_push\\_present' ESCAPE '\\'")]
@@ -73,6 +77,12 @@ for n in names:
     c.execute("UPDATE UP_Keys SET IntValue=? WHERE Section='drive' AND Name=? AND Idx=0",(1 if n[:-len('_push_present')] in keep else 0,n))
 c.commit(); assert c.execute('PRAGMA integrity_check').fetchone()[0]=='ok'
 print('push_present ->', [r for r in c.execute("SELECT Name,IntValue FROM UP_Keys WHERE Section='drive' AND Name LIKE '%push_present' AND IntValue=1")])
+# « Paramétrage véhicule » grisé : C_BCM_DRIVE_PERSO::ManageMenu @01630c90 exige, si la fonction xvv (mémorisation des
+# vitesses, vehicle_configuration/Speed_limiter_conf) est présente sans son bouton (rlvv_push_present=0), une donnée
+# réseau RLvvSpeedParamDispo que le banc n'envoie pas. SPEED_LIM=0 par défaut (hypothèse C4, à confirmer).
+n=c.execute("UPDATE UP_Keys SET IntValue=? WHERE Section='vehicle_configuration' AND Name='Speed_limiter_conf' AND Idx=0",(int(sys.argv[3]),)).rowcount
+assert n==1, n; c.commit()
+print('Speed_limiter_conf ->', c.execute("SELECT IntValue FROM UP_Keys WHERE Section='vehicle_configuration' AND Name='Speed_limiter_conf'").fetchall())
 PY5
 # 3g) Menu secondaire clim (onglet gauche de la page Ventilation). C_HMI_CLIMATE_F1_Z0::InvokeSecondaryMenu @024e1248 :
 #     bizone (type_clim 3 + bizone_mix 1) n'accepte que 6 combinaisons typage/AQS/mono/arrière ; l'usine (AQS1 mono0 arrière1)

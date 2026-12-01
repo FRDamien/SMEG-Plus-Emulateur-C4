@@ -28,6 +28,11 @@ CLIM=${CLIM-0300000d0d0000}
     ${TEMP_EXT:+--temperature $TEMP_EXT} > $P/c4_late.log 2>&1
   python3 /mnt/c/SMEG/emu/wsl/qmp_set.py $P/interactive.qmp frontpanel-key-variant 0 >> $P/c4_late.log 2>&1
   [ -n "$CLIM" ] && { sleep 20; python3 /mnt/c/SMEG/emu/wsl/qmp_set.py $P/interactive.qmp bench-can "28:$CLIM" >> $P/c4_late.log 2>&1; }
+  # Logo de démarrage : zone NAND vide (« filename [] ») -> image Peugeot par défaut. Écriture du logo de la marque
+  # par la fonction native du diagnostic (logo_citroen.sh), une seule fois : la NAND le garde ensuite.
+  if tr -cd '\11\12\15\40-\176' < $P/interactive.serial.log | grep -q 'filename \[\]'; then
+    bash /mnt/c/SMEG/emu/wsl/logo_citroen.sh >> $P/c4_late.log 2>&1 && echo "logo citroen ecrit" >> $P/c4_late.log
+  fi
   echo "etat vehicule envoye" >> $P/c4_late.log
 ) &
 if [ "${TRACE:-0}" = 1 ]; then

@@ -146,3 +146,45 @@ else:
                        "    if (c[3] & 0x40) c[4] = (c[4] & 0xe0) | (c[3] & 0x1f);\n" + old)
     f.write_text(t)
     print("mono: applique")
+
+# Étape 3 : typage AUTO Soft/Normal/Fast. Émission (ETAT_PUSH_TACT::SetClimCommand @012a26ac) : octet1 b1, octet1 b0,
+# octet2 b7 ; retour ETAT_CLIM_AV D0 b1-0 = 0/1/2 (C_BCM_CLIM_STATUS::TypingProcessing @01655edc, 3 = invalide).
+def patch_once(name, marker, edits):
+    f = d / name
+    t = f.read_text()
+    if marker in t:
+        return "deja applique"
+    for old, new in edits:
+        if t.count(old) != 1:
+            sys.exit("ancrage typage introuvable dans %s : %r" % (name, old[:60]))
+        t = t.replace(old, new)
+    f.write_text(t)
+    return "applique"
+
+print("typage peer:", patch_once("smeg_mcu_peer.h", "SMEG_BENCH_CLIM_TYPING", [
+    ("uint8_t clim_push_last[2]; uint16_t clim_edges; /* SMEG_BENCH_CLIM_ECU */",
+     "uint8_t clim_push_last[2]; uint16_t clim_edges; /* SMEG_BENCH_CLIM_ECU */\n"
+     "    uint8_t clim_push_last2, clim_edges2; /* SMEG_BENCH_CLIM_TYPING: ETAT_PUSH_TACT byte 2 */"),
+    ("s->clim_push_last[0] = s->clim_push_last[1] = 0; s->clim_edges = 0;",
+     "s->clim_push_last[0] = s->clim_push_last[1] = 0; s->clim_edges = 0;\n"
+     "        s->clim_push_last2 = s->clim_edges2 = 0;"),
+    ("s->clim_push_last[0]=data[0];s->clim_push_last[1]=data[1];",
+     "s->clim_push_last[0]=data[0];s->clim_push_last[1]=data[1];\n"
+     "            if(len>=3){s->clim_edges2|=data[2]&~s->clim_push_last2&0x80u;s->clim_push_last2=data[2];}"),
+]))
+print("typage ecu:", patch_once("smeg_bench_ecu.h", "SMEG_BENCH_CLIM_TYPING", [
+    ("    unsigned e = peer->clim_edges, b0 = e >> 8, b1 = e & 0xff;\n"
+     "    uint8_t before[7];\n"
+     "    peer->clim_edges = 0;\n"
+     "    if (!e || !valid || !c) return 0;\n",
+     "    unsigned e = peer->clim_edges, b0 = e >> 8, b1 = e & 0xff;\n"
+     "    unsigned b2 = peer->clim_edges2; /* SMEG_BENCH_CLIM_TYPING */\n"
+     "    uint8_t before[7];\n"
+     "    peer->clim_edges = 0; peer->clim_edges2 = 0;\n"
+     "    if ((!e && !b2) || !valid || !c) return 0;\n"),
+    ("    c[0] = (c[0] & ~0x0cu) | (ac << 2);\n",
+     "    c[0] = (c[0] & ~0x0cu) | (ac << 2);\n"
+     "    if (b1 & 2) c[0] = (c[0] & ~3u) | 0;   /* Soft */\n"
+     "    if (b1 & 1) c[0] = (c[0] & ~3u) | 1;   /* Normal */\n"
+     "    if (b2 & 0x80) c[0] = (c[0] & ~3u) | 2; /* Fast */\n"),
+]))

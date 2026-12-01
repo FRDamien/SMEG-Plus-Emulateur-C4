@@ -272,3 +272,13 @@ Tests du dépôt : 4/5 OK ; `test_gpio_board.py` échoue aussi sur le `mpc5121e_
 | Onglet gauche + menu CLIMATISATION | **Validé** | `C_HMI_CLIMATE_F1_Z0::InvokeSecondaryMenu` @024e1248 : en bizone (`type_clim`=3, `bizone_mix`=1 → config 5), seules 6 combinaisons typage/AQS/mono/arrière ont un menu (0x5209 1/1/1/1, 0x520a 1/1/1/0, 0x520b 1/0/1/0, 0x520c 1/0/0/0, 0x520d 0/0/1/0, 0x520e 1/0/1/1). Celle d'usine (1/1/0/1) n'en a pas, donc pas d'onglet. Image C4 : `CLIM_OPTS="1 0 1 0"` (0x520b), **hypothèse à confirmer** sur la voiture. Menu affiché : AUTO Soft/Normal/Fast + Mono (`climm1.png`). |
 | Mono | **Validé** | ETAT_CLIM_AV D3 b6 = 1 → mono actif (`C_BCM_CLIM_STATUS::MonoZoneProcessing`). Calculateur simulé : la touche mono bascule ; en mono, la consigne D suit G ; toucher D quitte le mono (choix de banc). |
 | Soft/Normal/Fast | **Non testé** | Commandes typage (octet 1 b1/b0, octet 2 b7) non encore simulées. |
+
+### 10.7 Soft/Normal/Fast, logo Citroën, Paramétrage véhicule, Internet (2026-12-01, 13 h 30)
+
+| Élément | Statut | Détail |
+|---|---|---|
+| AUTO Soft/Normal/Fast | **Validé** | Émission ETAT_PUSH_TACT octet 1 b1/b0, octet 2 b7 ; retour ETAT_CLIM_AV D0 b1-0 = 0 Soft, 1 Normal, 2 Fast (`TypingProcessing` @01655edc, vérifié à l'écran). |
+| Logo de démarrage Citroën | **Validé** | Zone logo NAND vide (`filename []`) → image Peugeot par défaut. Écriture par la fonction native du diagnostic `C_DiagImp::ReplaceAndVerifyBootScreen` @015c7f4c (lit `/SYSTEM/Data_Base/graphics/logo/citroen.pkg` selon `Vehicle_Brand`, appelle `WriteNANDLogoAndAlerts`), déclenchée depuis le shell VxWorks (`emu/wsl/logo_citroen.sh` : `symAdd` des adresses puis appel). Automatique dans `launch_c4.sh` si la zone est vide. Capture `boot_8.png`. |
+| Paramétrage véhicule | **Validé (partiel)** | Grisé car `C_BCM_DRIVE_PERSO::ManageMenu` @01630c90 attend `RLvvSpeedParamDispo` quand la fonction xvv (`vehicle_configuration/Speed_limiter_conf`) est présente sans son bouton. `SPEED_LIM=0` (hypothèse C4). Le menu s'ouvre (photo C4 Picasso) mais ne liste qu'« Éclairage d'accueil » : les autres fonctions (feux, essuie-glace arrière en marche arrière, clé) dépendent de la liste « fonctions configurables affichées » envoyée par le BSI, non simulée. |
+| Marque du portail Internet | **Corrigé (non visible)** | `internet_default/portal/index.html` : `getTrademark()` → Citroën si le VIN commence par VF7, sinon Peugeot. VIN mémorisé « VF3… » → « VF7… » (préfixe constructeur seulement). |
+| Page web Internet (Multicity Connect) | **Bloqué** | Menu natif INTERNET OK (`ti_3.png`), mais la vue web QtWebKit reste noire (`BCM_Browser` 35 s à s'ouvrir) ; limite déjà décrite par l'auteur de l'émulateur. |

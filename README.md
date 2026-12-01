@@ -15,6 +15,7 @@ Tout fonctionne dans l'émulateur. **Rien n'est envoyé à une vraie voiture.**
 | Menu CLIMATISATION | `emu/wsl/populate_c4.sh` (`CLIM_OPTS`) | Fait apparaître l'onglet gauche de la page Ventilation : la combinaison d'options d'usine ne correspond à aucun menu prévu par le firmware. |
 | Message clim simulé | `emu/wsl/patch_bench_clim.py` | Ajoute `ETAT_CLIM_AV` aux messages véhicule de la machine. |
 | Profil C4 Picasso II | `emu/wsl/populate_c4.sh`, `launch_c4.sh` | Thèmes G7, skin GRAPHIC (101), marque Citroën, écran LCD combiné, page Voiture = conso + CHECK, antivol neutralisé (VIS 0xFF), français. |
+| Logo de démarrage de la marque | `emu/wsl/logo_citroen.sh` | Écrit le logo Citroën dans la NAND émulée par la fonction native du diagnostic (sinon logo Peugeot par défaut). |
 | Façade virtuelle C4 | `emu/wsl/c4_panel.py` | Touches Ventilation, Voiture, Audio, Navigation, Réglages, Internet, Téléphone, Source (codes relevés dans le firmware). |
 | Outils | `emu/wsl/*.sh`, `vxsh.py`, `qmp*.py` | Lancement, attente de l'IHM, capture d'écran stable, shell VxWorks par la console série, traces GDB. |
 | Notes | `RAPPORT_EMULATEUR_SMEG.md` | Démarche, statuts (Validé / Échec / Bloqué), trames CAN, clés `up_config`, adresses de fonctions. |
