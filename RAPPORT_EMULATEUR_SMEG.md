@@ -282,3 +282,14 @@ Tests du dépôt : 4/5 OK ; `test_gpio_board.py` échoue aussi sur le `mpc5121e_
 | Paramétrage véhicule | **Validé (partiel)** | Grisé car `C_BCM_DRIVE_PERSO::ManageMenu` @01630c90 attend `RLvvSpeedParamDispo` quand la fonction xvv (`vehicle_configuration/Speed_limiter_conf`) est présente sans son bouton. `SPEED_LIM=0` (hypothèse C4). Le menu s'ouvre (photo C4 Picasso) mais ne liste qu'« Éclairage d'accueil » : les autres fonctions (feux, essuie-glace arrière en marche arrière, clé) dépendent de la liste « fonctions configurables affichées » envoyée par le BSI, non simulée. |
 | Marque du portail Internet | **Corrigé (non visible)** | `internet_default/portal/index.html` : `getTrademark()` → Citroën si le VIN commence par VF7, sinon Peugeot. VIN mémorisé « VF3… » → « VF7… » (préfixe constructeur seulement). |
 | Page web Internet (Multicity Connect) | **Bloqué** | Menu natif INTERNET OK (`ti_3.png`), mais la vue web QtWebKit reste noire (`BCM_Browser` 35 s à s'ouvrir) ; limite déjà décrite par l'auteur de l'émulateur. |
+
+### 10.8 Comparaison avec les photos du 2026-12-01 13 h 36 (14 photos)
+
+| Élément | Statut | Détail |
+|---|---|---|
+| Menu CLIMATISATION | **Validé** | Conforme (Soft/Normal/Fast + Mono) : `CLIM_OPTS="1 0 1 0"` confirmé. |
+| Page Voiture | **Validé** | CHECK + Aide au stationnement (P OFF) + conso (`p3_Voiture.png`). `drive/*_push_present` : check, aas, perso, dsg, rlvv ; `*_push_family`=3 (menu de gauche) pour perso, dsg, xvv ; `*_push_priority` check 1 / aas 2, perso 1 / dsg 2 / xvv 3 (usine tous à 1 → boutons superposés). |
+| Menu de gauche VEHICULE | **Validé (partiel)** | Paramétrage véhicule, Initialisation sous-gonflage, Réglages vitesses (`p3_Vehicule.png`). Réglages vitesses grisé : donnée réseau RLvvSpeedParamDispo non simulée. Disposition sur une ligne (photo : 2 + 1). `Speed_limiter_conf` remis à l'usine (1). |
+| Logo de démarrage | **Validé** | Citroën dès le démarrage (`boot_8.png`) : `stop_emu.sh` reporte une fois la NAND avec logo dans l'image de référence C4 (`nand-c4.pristine.raw`, témoin `.pristine_logo`). |
+| DAB | **Validé (partiel)** | `config/tuner_DAB/DAB`=0 (`CheckDABEnableStatus`) : plus de DAB⇄FM. « TA » absent (photo : RDS / TA / TXT), à traiter. |
+| Paramétrage véhicule (liste) | **En cours** | Voiture : Essuie-vitre AR auto en marche arrière, Éclairage d'accompagnement, Éclairage d'accueil ; onglets Aide à la conduite / Éclairage. Émulateur : Éclairage d'accueil seul (liste BSI des fonctions configurables non simulée). |

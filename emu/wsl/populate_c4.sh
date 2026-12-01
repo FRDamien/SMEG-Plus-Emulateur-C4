@@ -68,18 +68,30 @@ assert c.execute('PRAGMA integrity_check').fetchone()[0]=='ok'
 print('Trip_page_activation ->', c.execute("SELECT IntValue FROM UP_Keys WHERE Section='trip_computer' AND Name='Trip_page_activation'").fetchall())
 PY4
 # 3f) Boutons de la page Voiture : drive/<nom>_push_present (C_BCM_DRIVE_CONFIG::StartUp, 13 clés). Usine : presque tous à 1
-#     -> boutons empilés. Utilisateur : seulement « Check ». PUSH="check perso" par défaut (Check + Paramétrage véhicule, confirmé par l utilisateur 2026-12-01).
-python3 - $W/payloads/USER_DATA/user_data/sqlite/up_config.sqlite "${PUSH-check perso}" "${SPEED_LIM-0}" <<'PY5'
+#     -> boutons empilés. Photos utilisateur 2026-12-01 13 h 36 : page = CHECK + Aide au stationnement (aas) ; menu de gauche
+#     « VEHICULE » = Paramétrage véhicule (perso), Initialisation sous-gonflage (dsg), Réglages vitesses (rlvv/xvv).
+#     *_push_family : 1-2 = page principale, 3-4 = menu secondaire (C_BCM_DRIVE_CONFIG::ComputePushConfig @0160e1cc).
+#     PUSH = boutons présents, PUSH_SEC = familles mises à 3.
+python3 - $W/payloads/USER_DATA/user_data/sqlite/up_config.sqlite "${PUSH-check aas perso dsg rlvv}" "${SPEED_LIM-1}" "${PUSH_SEC-perso dsg xvv}" <<'PY5'
 import sqlite3,sys
-c=sqlite3.connect(sys.argv[1]); keep=set(sys.argv[2].split())
+c=sqlite3.connect(sys.argv[1]); keep=set(sys.argv[2].split()); sec=set(sys.argv[4].split())
 names=[r[0] for r in c.execute("SELECT Name FROM UP_Keys WHERE Section='drive' AND Name LIKE '%\\_push\\_present' ESCAPE '\\'")]
 for n in names:
     c.execute("UPDATE UP_Keys SET IntValue=? WHERE Section='drive' AND Name=? AND Idx=0",(1 if n[:-len('_push_present')] in keep else 0,n))
+fams=[r[0] for r in c.execute("SELECT Name FROM UP_Keys WHERE Section='drive' AND Name LIKE '%\\_push\\_family' ESCAPE '\\'")]
+for n in fams:
+    c.execute("UPDATE UP_Keys SET IntValue=? WHERE Section='drive' AND Name=? AND Idx=0",(3 if n[:-len('_push_family')] in sec else 1,n))
 c.commit(); assert c.execute('PRAGMA integrity_check').fetchone()[0]=='ok'
 print('push_present ->', [r for r in c.execute("SELECT Name,IntValue FROM UP_Keys WHERE Section='drive' AND Name LIKE '%push_present' AND IntValue=1")])
-# « Paramétrage véhicule » grisé : C_BCM_DRIVE_PERSO::ManageMenu @01630c90 exige, si la fonction xvv (mémorisation des
-# vitesses, vehicle_configuration/Speed_limiter_conf) est présente sans son bouton (rlvv_push_present=0), une donnée
-# réseau RLvvSpeedParamDispo que le banc n'envoie pas. SPEED_LIM=0 par défaut (hypothèse C4, à confirmer).
+print('push_family=3 ->', [r for r in c.execute("SELECT Name FROM UP_Keys WHERE Section='drive' AND Name LIKE '%push_family' AND IntValue=3")])
+# Ordre des boutons (*_push_priority, usine tous à 1 -> boutons superposés) : ordre des photos.
+for name,prio in (('check',1),('aas',2),('perso',1),('dsg',2),('xvv',3)):
+    assert c.execute("UPDATE UP_Keys SET IntValue=? WHERE Section='drive' AND Name=? AND Idx=0",(prio,name+'_push_priority')).rowcount==1,name
+c.commit()
+print('push_priority ->', [r for r in c.execute("SELECT Name,IntValue FROM UP_Keys WHERE Section='drive' AND Name LIKE '%push_priority' AND IntValue>1")])
+# Speed_limiter_conf (fonction xvv) : si présente sans bouton rlvv, C_BCM_DRIVE_PERSO::ManageMenu @01630c90 attend une
+# donnée réseau RLvvSpeedParamDispo (non simulée) et grise Paramétrage véhicule. La voiture a les Réglages vitesses :
+# usine (1) + bouton rlvv présent.
 n=c.execute("UPDATE UP_Keys SET IntValue=? WHERE Section='vehicle_configuration' AND Name='Speed_limiter_conf' AND Idx=0",(int(sys.argv[3]),)).rowcount
 assert n==1, n; c.commit()
 print('Speed_limiter_conf ->', c.execute("SELECT IntValue FROM UP_Keys WHERE Section='vehicle_configuration' AND Name='Speed_limiter_conf'").fetchall())
@@ -95,6 +107,15 @@ for k,val in zip(('typing_mode_present','AQS_present','mono_present','rear_clim_
 c.commit(); assert c.execute('PRAGMA integrity_check').fetchone()[0]=='ok'
 print('Air_conditioning ->', c.execute("SELECT Name,IntValue FROM UP_Keys WHERE Section='Air_conditioning' ORDER BY Name").fetchall())
 PY6
+# 3h) Pas de DAB sur la voiture (photo Radio : RDS / TA / TXT). C_HMI_TUNER_APP_BASE::CheckDABEnableStatus lit
+#     config/tuner_DAB/DAB (usine 3). DAB=0 par défaut.
+python3 - $W/payloads/USER_DATA/user_data/sqlite/up_config.sqlite ${DAB-0} <<'PY7'
+import sqlite3,sys
+c=sqlite3.connect(sys.argv[1])
+assert c.execute("UPDATE UP_Keys SET IntValue=? WHERE Section='tuner_DAB' AND Name='DAB' AND Idx=0",(int(sys.argv[2]),)).rowcount==1
+c.commit(); assert c.execute('PRAGMA integrity_check').fetchone()[0]=='ok'
+print('tuner_DAB/DAB ->', c.execute("SELECT IntValue FROM UP_Keys WHERE Section='tuner_DAB' AND Name='DAB'").fetchall())
+PY7
 # 4) thèmes G7 + HARMONY.INI
 python3 $W/seed_harmony_g7.py --input artifacts/phase3/nand-formatted-ok.raw --output $W/reserved.raw \
   --ini $W/payloads/SYSTEM_DATA/HARMONY.INI --skin $SKIN
