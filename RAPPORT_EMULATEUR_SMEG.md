@@ -332,3 +332,11 @@ Retire AUDIO_BT, AUDIO_BT_256, upgrade_256.out, thèmes BigHarmony_2..5 (Peugeot
 | Cause dans l'émulateur | Carte simulée 5,9,4 (index 0x10) : `ManageSD_8GB` ne connaît que 0x15 (1 partition) et 0x13/0x16/0x1a/0x1b (2 partitions) → « Failed to manage SD 8GB [May be Unknown device] » avec la SD virtuelle de 2 Go. Une carte 0x10 attend une SD > 8 Gio (3 partitions, `ManageSDMultiPartitions`). **Artefact du banc, pas du paquet.** Correctif : SD virtuelle de 16 Gio. |
 | Retrait de la clé | Clé laissée à chaque redémarrage ; retirée à chaud (QMP `device_del`) quand l'application démarre, comme dans la voiture (`upg_run.sh`). |
 | Écran bleu de mise à jour | Dessiné par `UpgradeDisplayTask` (`OSDApi::setText`) avec le pilote GLES/PowerVR embarqué dans upgrade.out. Noir dans l'émulateur : `WaitForPreviousFrame` → `PollForValue` attend un mot « image terminée » écrit par le GPU, que le modèle PowerVR n'écrit pas → boucle (= cause du gel contourné). Amélioration possible : écrire ce mot dans le modèle. |
+
+### 11.5 Mise à jour native complète du paquet C4 (233 Mo, voix FR+EN) : VALIDÉE (2026-12-02, 13 h 25)
+| Contrôle | Résultat |
+|---|---|
+| Déroulé | Carte 5,9,4, SD virtuelle 16 Gio, clé laissée à chaque reboot : passe complète (« End of upgrade at 3629 seconds », dont ~7 min de gel avant déblocage), puis au démarrage suivant **l'application démarre** → clé retirée à chaud ; aucune relance de mise à jour. |
+| Interface | Écran radio Citroën en français (`logs/screens/upg_run_180.png`) ; heure remise à zéro par la mise à jour. |
+| Carte SD | 3 partitions créées (carte > 8 Gio) ; `/sdhc:0/Data_Base/TTS` = global, FrenchFr, EnglishGb, Bernard, Juliette, Elizabeth, Simon (+ modules French, English et des 4 voix) ; notice sur `/sdhc:2/UserGuide`. |
+| Voix | `/SYSTEM/Data_base/SD_DIR_TTS.bin.size` = .inf du paquet réduit (131 234 067 o) — copié seulement après décompression réussie. |
