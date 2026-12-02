@@ -15,4 +15,5 @@ for i in $(seq 1 360); do pgrep -f qemu-system >/dev/null || break; sleep 10; do
 pkill -f upg_shots.sh 2>/dev/null
 tr -cd '\11\12\15\40-\176' < $P/interactive.serial.log > $L/upg_full_boot0.log
 echo "boot 0 (appli) : $(grep -a -o -E 'UPG_PLUGIN_[A-Z_]+|STEP [0-9]|PluginWantToRebootSystem' $L/upg_full_boot0.log | sort -u | tr '\n' ' ')"
+( sleep 5; bash /mnt/c/SMEG/emu/wsl/upg_disp_fix.sh >> /tmp/upg_disp_fix.log 2>&1 ) &
 bash /mnt/c/SMEG/emu/wsl/upg_cycle.sh "$HW" ${CYCLES:-8} 3600

@@ -6,7 +6,7 @@
 cd ~/smeg/repo; S=artifacts/phase3/interactive.serial.sock
 while pgrep -f "upg_cycle.sh|upg_full.sh" >/dev/null; do
   if [ -S $S ] && tr -cd '\11\12\15\40-\176' < artifacts/phase3/interactive.serial.log 2>/dev/null | grep -aq "StaticUpgradeDisplayTask"; then
-    python3 /mnt/c/SMEG/emu/wsl/vxsh.py $S 3 'taskPrioritySet(taskNameToId("tUpgDisp"),250)' 2>/dev/null | tr -cd '\11\12\15\40-\176' | grep -aq "value = 0 = 0x0" \
+    python3 /mnt/c/SMEG/emu/wsl/vxsh.py $S 15 'taskPrioritySet(taskNameToId("tUpgDisp"),250)' 2>/dev/null | tr -cd '\11\12\15\40-\176' | grep -aq "value = 0 = 0x0" \
       && { echo "$(date +%T) tUpgDisp -> 250"; while [ -S $S ] && pgrep -f qemu-system >/dev/null; do sleep 5; done; }
   fi
   sleep 15

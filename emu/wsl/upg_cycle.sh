@@ -12,7 +12,7 @@ for n in $(seq 1 ${2:-8}); do
   for i in $(seq 1 $(( ${3:-3600} / 10 ))); do pgrep -f qemu-system >/dev/null || break; sleep 10; done
   pgrep -f qemu-system >/dev/null && { echo "boot $n : toujours en marche apres delai"; exit 0; }
   tr -cd '\11\12\15\40-\176' < $P/interactive.serial.log > /mnt/c/SMEG/logs/upg_cycle_boot$n.log
-  echo "boot $n termine : $(grep -a -c '' /mnt/c/SMEG/logs/upg_cycle_boot$n.log) lignes ; $(grep -a -o -E 'Phase [0-9]|must restart[^>]*|not correct to launch[^>]*|UPDATE_KO|FAILED!!' /mnt/c/SMEG/logs/upg_cycle_boot$n.log | sort -u | tr '\n' ' ')"
-  grep -a -q "must restart" /mnt/c/SMEG/logs/upg_cycle_boot$n.log && { echo "FIN DE MISE A JOUR"; exit 0; }
+  echo "boot $n termine : $(grep -a -c '' /mnt/c/SMEG/logs/upg_cycle_boot$n.log) lignes ; $(grep -a -o -E 'End of upgrade[^>]*|Phase [0-9]|must restart[^>]*|not correct to launch[^>]*|UPDATE_KO|FAILED!!' /mnt/c/SMEG/logs/upg_cycle_boot$n.log | sort -u | tr '\n' ' ')"
+  grep -a -q -E "End of upgrade|must restart" /mnt/c/SMEG/logs/upg_cycle_boot$n.log && { echo "FIN DE MISE A JOUR"; exit 0; }
   pkill -f "c4_panel.py|launch_c4.sh|launch_vehicle.sh" 2>/dev/null; sleep 3
 done
