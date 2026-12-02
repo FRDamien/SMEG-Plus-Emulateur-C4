@@ -49,5 +49,5 @@ Depuis Windows (Git Bash), passez par des scripts plutôt que des commandes en l
 ## Avertissements
 
 - Projet personnel, sans lien avec Stellantis, PSA ou leurs fournisseurs. Les noms de marques appartiennent à leurs propriétaires.
-- Les patchs `patch_*.py` modifient du code GPLv2 : ils sont publiés sous la même licence.
+- Licence : **GPLv2** (fichier [`LICENSE`](LICENSE)), comme la machine QEMU de jlfernandes22 dont ces travaux dérivent ; les patchs `patch_*.py` modifient du code GPLv2.
 - Ne flashez rien sur un véhicule à partir de ces travaux. Les réglages ci-dessus ne concernent que l'image émulée.
