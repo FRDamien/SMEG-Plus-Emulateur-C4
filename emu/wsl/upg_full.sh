@@ -21,5 +21,10 @@ while pgrep -f qemu-system >/dev/null; do sleep 10; done
 pkill -f upg_shots.sh 2>/dev/null
 tr -cd '\11\12\15\40-\176' < $P/interactive.serial.log > $L/upg_full_boot0.log
 echo "$(date +%T) boot 0 (appli) : $(grep -a -o -E 'UPG_PLUGIN_[A-Z_]+|PluginWantToRebootSystem' $L/upg_full_boot0.log | sort -u | tr '\n' ' ')"
+# Sans « PluginWantToRebootSystem », l'appli n'a pas lancé la mise à jour (ex. exception BCM_SOUND au démarrage,
+# vue le 2026-12-02 17:31) : upg_run.sh redémarrerait alors l'ANCIEN système et croirait à une réussite.
+grep -aq PluginWantToRebootSystem $L/upg_full_boot0.log || { echo "$(date +%T) ECHEC : mise a jour non lancee par l'appli (voir upg_full_boot0.log)"; exit 2; }
 pkill -f "c4_panel.py|launch_c4.sh|launch_vehicle.sh"; sleep 3
 bash /mnt/c/SMEG/emu/wsl/upg_run.sh "$HW" 6
+# Preuve que c'est bien le NOUVEAU logiciel qui tourne : octets du patch BT en mémoire (si paquet patché)
+echo "$(date +%T) RAM 0x01826638 : $(bash /mnt/c/SMEG/emu/wsl/lire_ram.sh 0x01826638 | grep -o '0x[0-9a-f]\{8\}' | sed -n 1p) (392005dc = patch BT, 39200bb8 = origine)"

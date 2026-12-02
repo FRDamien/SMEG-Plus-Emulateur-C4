@@ -15,7 +15,11 @@ if [ -n "${SMEG_VEH_LANG:-}" ]; then
 fi
 # Façade virtuelle : C4 (PANEL=c4, défaut) ou celle de l auteur (PANEL=orig) ; une seule fenêtre à la fois
 pkill -f "c4_panel.py|front_panel.py" 2>/dev/null
-if [ "${PANEL:-c4}" = c4 ]; then
+# Pendant une mise à jour par clé USB (SMEG_USB_MEDIA défini), pas de façade : rien ne doit être pressé pendant le flash.
+[ -n "${SMEG_USB_MEDIA:-}" ] && PANEL=${PANEL:-none}
+if [ "${PANEL:-c4}" = none ]; then
+  :
+elif [ "${PANEL:-c4}" = c4 ]; then
   ( sleep 8; python3 /mnt/c/SMEG/emu/wsl/c4_panel.py --socket artifacts/phase3/interactive.qmp > artifacts/phase3/front-panel.log 2>&1 ) &
 else
   ( sleep 8; python3 emulation/front_panel.py --socket artifacts/phase3/interactive.qmp > artifacts/phase3/front-panel.log 2>&1 ) &
