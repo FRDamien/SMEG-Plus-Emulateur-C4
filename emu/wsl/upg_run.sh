@@ -8,6 +8,7 @@
 #   jamais validée.
 # Carte 5,9,4 (index 0x10) : la Phase 5 n'accepte qu'une SD > 8 Go (ManageSDMultiPartitions) -> sd-c4.raw agrandie.
 # Journaux : /mnt/c/SMEG/logs/upg_run_bootN.log ; captures logs/screens/upg_run_*.ppm
+export SMEG_UPGRADE_GL_AUTO=${SMEG_UPGRADE_GL_AUTO:-1}  # écran bleu de mise à jour (patch_pvr_frame_done)
 P=$HOME/smeg/repo/artifacts/phase3; L=/mnt/c/SMEG/logs; HW=${1:-5,9,4}
 export SMEG_BENCH_HW_IDENTITY=$HW SMEG_BENCH_MCU_RELEASE=05.e3.01 SMEG_BENCH_MCU_UPG_CONFIG=80300000000000000000000000000000 FRESH=0 KEEP_USB=1
 ( bash /mnt/c/SMEG/emu/wsl/upg_disp_fix.sh >> /tmp/upg_disp_fix.log 2>&1 ) &

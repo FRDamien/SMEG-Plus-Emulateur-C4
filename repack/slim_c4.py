@@ -323,7 +323,12 @@ def verifier(path, log=print):
         if pc.rebuild_record(rec, payload) != rec:
             log('  KO (contrat) ' + rel); e2 += 1
     log('vérif. contrat : %d enregistrements, %s' % (len(recs), 'OK' if not e2 else '%d ERREUR(S)' % e2))
-    if err + e2:
+    # 3. en-tête BigQuick tel que le relit SSM_Boot au démarrage (load_MetaHeader)
+    w = struct.unpack_from('>16I', z.read(P + 'NAV/AppBin/f_BigQuick.bin')[:64], 0)
+    e3 = not (w[0] == 0x10004 and w[7] == w[15] == 0xdeadbeef
+              and sum(w[1:6]) & 0xffffffff == w[6] and sum(w[9:14]) & 0xffffffff == w[14])
+    log('vérif. en-tête BigQuick (SSM_Boot) : %s' % ('ERREUR — l\'appli ne démarrerait pas' if e3 else 'OK'))
+    if err + e2 + e3:
         raise SystemExit(1)
 
 

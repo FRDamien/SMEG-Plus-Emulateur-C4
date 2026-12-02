@@ -84,6 +84,15 @@ def rebuild_bigquick(patches):
     # en-tête : seuls les champs décrivant les flux changent
     struct.pack_into('>I', hdr, 0x14, u32(len(comp1) + 3))     # e0[5] = taille comprimée flux 1
     struct.pack_into('>I', hdr, 0x20, u32(new_off1 // 2048 - 1))  # e1[0] = bloc du flux 2
+    # Sommes de contrôle de l'en-tête vérifiées par SSM_Boot (ssm_boot.out load_MetaHeader @000235b4) :
+    #   meta_base      : mot 6  (0x18) = somme des mots 1..5  (taille décompressée, text, data, bss, taille comprimée)
+    #   meta_postponed : mot 14 (0x38) = somme des mots 9..13 ; mots 7 et 15 = 0xdeadbeef.
+    # Oublier de recalculer le mot 6 -> « Error of checksum for meta_base », l'application ne démarre plus
+    # et SSM_Boot redemande une mise à jour (constaté dans l'émulateur le 2026-12-02).
+    w = list(struct.unpack_from('>16I', hdr, 0))
+    w[6] = sum(w[1:6]) & 0xffffffff
+    w[14] = sum(w[9:14]) & 0xffffffff
+    struct.pack_into('>16I', hdr, 0, *w)
     out = bytearray(hdr)
     out.append(0x08)
     out += comp1
@@ -98,7 +107,18 @@ def rebuild_bigquick(patches):
     z = zlib.decompressobj(); r2 = z.decompress(bytes(out[new_off1 + 1:]))
     if r2 != s2:
         raise SystemExit('ABANDON : le flux 2 (Internet) a été altéré')
+    check_meta_header(bytes(out))
     return bytes(out)
+
+
+def check_meta_header(data):
+    """Rejoue les contrôles de SSM_Boot (load_MetaHeader) sur l'en-tête d'un f_BigQuick.bin."""
+    w = struct.unpack_from('>16I', data, 0)
+    ok = (w[0] == 0x10004 and w[7] == 0xdeadbeef and w[15] == 0xdeadbeef
+          and (sum(w[1:6]) & 0xffffffff) == w[6] and (sum(w[9:14]) & 0xffffffff) == w[14])
+    if not ok:
+        raise SystemExit('ABANDON : en-tête BigQuick refusé par SSM_Boot (sommes meta_base/meta_postponed)')
+    print('   en-tête BigQuick : sommes meta_base 0x%08x / meta_postponed 0x%08x OK' % (w[6], w[14]))
 
 
 # ----------------------------------------------------------------- cascade CRC

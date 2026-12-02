@@ -5,6 +5,7 @@
 # 3) redémarrages AVEC la clé jusqu'au démarrage de l'application, puis clé retirée à chaud (upg_run.sh)
 # Prérequis carte 5,9,4 : SD de travail > 8 Gio (upg_restart16.sh l'agrandit). Journaux : /mnt/c/SMEG/logs/upg_full_*.log
 set -u
+export SMEG_UPGRADE_GL_AUTO=${SMEG_UPGRADE_GL_AUTO:-1}  # écran bleu de mise à jour (patch_pvr_frame_done)
 ZIP=$1; HW=${2:-5,9,4}; IMG=$HOME/smeg/usb/upg_full.raw; L=/mnt/c/SMEG/logs
 P=$HOME/smeg/repo/artifacts/phase3
 SD=$HOME/smeg/repo/artifacts/c4/sd-c4.raw
