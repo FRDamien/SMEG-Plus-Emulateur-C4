@@ -5,7 +5,9 @@ Disposition calquée sur la voiture (photos 2026-11-24) :
   gauche : Ventilation, Voiture, Audio, Navigation      droite : Réglages, Internet, Téléphone
 Codes de touches relevés par trace du firmware (C_BCM_KIM::HandleKbdEvent_NotDiag_NotEC) :
   0x18 clim 'X', 0x1a voiture 'K', 0x15 audio 'A', 0x16 nav 'B', 0x17 réglages 'C',
-  0x1b internet 'F', 0x14 téléphone 'J', 0x3e source 'O'.
+  0x1b internet 'F', 0x14 téléphone 'J', 0x3e source 'O' ;
+  0x30 = bouton d'ordinateur de bord en bout de manette du comodo (transmis par le micro de façade,
+  C_KEYBOARD_FMUX base 0x1b9 ; repack/comodo_plan.md).
 Appui court / appui long comme sur la vraie façade : le micro de façade envoie (touche, état)
   état 1 = appui, 2 = relâchement court, 4 = appui long (seuil LONG_S, émis pendant qu'on tient).
   Clic bref -> 1 puis 2 ; bouton maintenu >= LONG_S -> 1 puis 4 (rien au relâchement).
@@ -27,7 +29,7 @@ from gi.repository import GLib, Gtk  # noqa: E402
 
 LEFT = [("Ventilation", 0x18), ("Voiture", 0x1A), ("Audio", 0x15), ("Navigation", 0x16)]
 RIGHT = [("Réglages", 0x17), ("Internet", 0x1B), ("Téléphone", 0x14)]
-BOTTOM = [("Source", 0x3E)]
+BOTTOM = [("Source", 0x3E), ("Comodo (ordi. bord)", 0x30)]
 LONG_S = 1.5  # seuil d'appui long (s), valeur de banc : le seuil réel est dans le micro de façade
 
 
