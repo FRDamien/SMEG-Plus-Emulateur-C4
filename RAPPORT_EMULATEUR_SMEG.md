@@ -350,3 +350,14 @@ Première mise à jour complète avec le paquet Bluetooth : la copie se termine,
 de même mot 14 = somme des mots 9..13 (flux 2). `repack_smeg.py` changeait la taille comprimée (mot 5) sans recalculer le mot 6
 (valeur d'erreur 0x592dfad = recalcul exact). Corrigé : recalcul + `check_meta_header`, et `slim_c4.py --verifier` refait ce contrôle.
 Après cet échec, les démarrages suivants de l'émulateur ne relançaient pas la mise à jour : la récupération avec une clé d'origine reste à vérifier.
+
+### 11.7 Paquet final C4 (2026-12-02, 18 h 30) — validé dans l'émulateur, prêt pour un essai en voiture
+
+Contenu : patch Bluetooth (file PCM 1500 ms / cible 500 ms), easter egg (appui long Internet → fenêtre texte),
+bouton comodo 0x30 → `RequestNextApplication` (page suivante, appui long sans remise à zéro), Citroën seul,
+voix françaises seules, logos radio France seulement (RadioLogo.sqlite réécrite, 28 logos ajoutés/remplacés). 155 Mo.
+Deux pièges trouvés en chemin et corrigés dans les outils : somme `meta_base` de l'en-tête BigQuick (§11.6) et
+zone « spot » du contrat hors d'un fichier réduit (`slim_c4.ajuster_spot`).
+Validation : installation native complète depuis la NAND d'origine (41 min), application démarrée, octets des 3 patchs
+relus en mémoire, comodo (Ventilation → Réglages → Téléphone → Radio → Navigation) et easter egg vérifiés par captures.
+Non vérifiable dans l'émulateur : son Bluetooth réel, façade et comodo réels, réception RDS (logos).
