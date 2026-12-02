@@ -120,6 +120,24 @@ def rel_of(rec):
     return rec[:rec.index(b'\0')].decode().lstrip('/')[len('SMEG_PLUS_UPG/'):]
 
 
+def ajuster_spot(rec, taille, log):
+    """CheckType 3 (« spot ») : le contrat garde `length` octets lus à `offset` dans le fichier (champs à 64/68).
+    Si le fichier a été réduit sous offset+length (ex. voix anglaises retirées : SD_DIR_TTS.bin 125 -> 57 Mo,
+    offset d'origine 101 762 615), l'appli lit au-delà de la fin et refuse la clé (« RsaCheckDataBlock CheckType 3:
+    failed of 'memcmp' », constaté dans l'émulateur le 2026-12-02). On replace alors la zone au milieu du fichier."""
+    if rec[63] != 3:
+        return rec
+    length, offset = struct.unpack_from('>II', rec, 64)
+    if offset + length <= taille:
+        return rec
+    nouv = max(0, (taille - length) // 2)
+    log('  contrat : zone de contrôle de %s déplacée %d -> %d (fichier réduit à %d o)'
+        % (rel_of(rec), offset, nouv, taille))
+    out = bytearray(rec)
+    struct.pack_into('>I', out, 68, nouv)
+    return bytes(out)
+
+
 def contract_rebuild(lire, gardes, log):
     pc, key, header, recs = contrat(lire('NAV/AppBin/f_BigQuick.bin'), lire('contract.dat'))
     lower = {k.lower(): k for k in gardes}   # FAT insensible à la casse (6 chemins diffèrent par la casse)
@@ -129,7 +147,9 @@ def contract_rebuild(lire, gardes, log):
         if k is None:
             retires += 1
             continue
-        payload, _ = pc.check_of(rec, lire(k))
+        data = lire(k)
+        rec = ajuster_spot(rec, len(data), log)
+        payload, _ = pc.check_of(rec, data)
         new = pc.rebuild_record(rec, payload)
         maj += new != rec
         out.append(new)
@@ -319,7 +339,10 @@ def verifier(path, log=print):
         rel = lower.get(rel_of(rec).lower())
         if rel is None:
             log('  ABSENT (contrat) ' + rel_of(rec)); e2 += 1; continue
-        payload, _ = pc.check_of(rec, z.read(P + rel))
+        data = z.read(P + rel)
+        if rec[63] == 3 and sum(struct.unpack_from('>II', rec, 64)) > len(data):
+            log('  KO (contrat) zone de contrôle hors du fichier : ' + rel); e2 += 1; continue
+        payload, _ = pc.check_of(rec, data)
         if pc.rebuild_record(rec, payload) != rec:
             log('  KO (contrat) ' + rel); e2 += 1
     log('vérif. contrat : %d enregistrements, %s' % (len(recs), 'OK' if not e2 else '%d ERREUR(S)' % e2))
