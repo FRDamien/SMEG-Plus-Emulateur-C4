@@ -38,3 +38,23 @@ Chaque vignette porte en jaune le nom de la touche de façade appuyée, et non l
 | Navigation | radio | **pas la bonne page** (pas de carte) |
 
 La cause de ces défauts n'est pas encore établie. Ils figurent dans la liste des écrans à corriger (étape 3).
+
+## Bouton d'ordinateur de bord du comodo → page suivante (patch, 2026-12-02)
+
+![Comodo](captures/comodo_page_suivante.png)
+
+Dans l'ordre de lecture : on part de la page Ventilation, puis on appuie quatre fois sur le bouton du comodo (touche façade 0x30), et enfin on fait un appui long. Les pages obtenues sont, dans l'ordre :
+1. Ventilation (départ) ;
+2. Réglages ;
+3. Téléphone ;
+4. Radio (Audio) ;
+5. Navigation ;
+6. Navigation (l'appui long ne fait rien).
+
+C'est l'ordre du carrousel du bureau (`RequestNextApplication`, une fonction présente dans le firmware mais jamais appelée). La navigation affiche une carte vide parce que l'émulateur n'a ni GPS ni cartes. Analyse et outil : `repack/comodo_plan.md`, `repack/patch_comodo.py`.
+
+## Easter egg : appui long sur la touche Internet (patch, 2026-12-02)
+
+![Easter egg](captures/easter_egg_internet_long.png)
+
+Un appui long sur la touche Internet de la façade ouvre une fenêtre d'information existante du firmware, avec un texte libre. Un appui court ouvre toujours Internet, et l'appui long sur Réglages ouvre toujours la page version. Voir `repack/easter_egg_plan.md`.
