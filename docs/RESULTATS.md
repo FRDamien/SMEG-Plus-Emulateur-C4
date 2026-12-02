@@ -22,8 +22,19 @@ Le paquet réduit fait 233 Mo, contre 1,1 Go pour l'original : seulement Citroë
 2. les redémarrages successifs ;
 3. le retrait de la clé au démarrage de l'application.
 
-## Pages du profil C4 (thème GRAPHIC)
+## Touches de façade du profil C4 (thème GRAPHIC) : état au 2026-12-01, avec défauts
 
 ![Pages C4](captures/pages_c4.png)
 
-Les pages sont, dans l'ordre : clim, voiture, réglages, téléphone, média et navigation. La clim répond aux touches grâce au calculateur de clim simulé (`emu/wsl/patch_bench_clim_ecu.py`).
+Chaque vignette porte en jaune le nom de la touche de façade appuyée, et non le nom de la page obtenue. Voici ce qu'affiche réellement chaque vignette :
+
+| Touche appuyée | Page affichée | Constat |
+|---|---|---|
+| Ventilation | clim | conforme |
+| Voiture | clim | **pas la bonne page** |
+| Réglages | réglages | **libellés superposés** (illisibles) |
+| Téléphone | téléphone (clavier) | conforme |
+| Média | téléphone (clavier) | **pas la bonne page** |
+| Navigation | radio | **pas la bonne page** (pas de carte) |
+
+La cause de ces défauts n'est pas encore établie. Ils figurent dans la liste des écrans à corriger (étape 3).
