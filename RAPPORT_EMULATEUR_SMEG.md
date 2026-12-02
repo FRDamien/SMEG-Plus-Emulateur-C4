@@ -293,3 +293,33 @@ Tests du dépôt : 4/5 OK ; `test_gpio_board.py` échoue aussi sur le `mpc5121e_
 | Logo de démarrage | **Validé** | Citroën dès le démarrage (`boot_8.png`) : `stop_emu.sh` reporte une fois la NAND avec logo dans l'image de référence C4 (`nand-c4.pristine.raw`, témoin `.pristine_logo`). |
 | DAB | **Validé (partiel)** | `config/tuner_DAB/DAB`=0 (`CheckDABEnableStatus`) : plus de DAB⇄FM. « TA » absent (photo : RDS / TA / TXT), à traiter. |
 | Paramétrage véhicule (liste) | **En cours** | Voiture : Essuie-vitre AR auto en marche arrière, Éclairage d'accompagnement, Éclairage d'accueil ; onglets Aide à la conduite / Éclairage. Émulateur : Éclairage d'accueil seul (liste BSI des fonctions configurables non simulée). |
+
+## 11. Paquet de mise à jour « C4 seulement » et mise à jour native dans l'émulateur (2026-12-02)
+
+### 11.1 Règles lues dans upgrade.out / UpgPlugin.out (décompilés avec symboles)
+- `ghidra_scripts/decompile_elf.bat` + `DecompileAllTo.java` : décompilation complète d'un ELF.
+- UpgradeTask contrôle `ctrl.bin`, `BSP_SMEG_PLUS_256_ctrl.bin` (**sans condition**), BSP_512, USERGUIDE, HARMONY, puis AUDIO_BT* **ou** NAV_ctrl selon le produit.
+- Thèmes : `UpgradeHarmoniesIfNeeded` efface **toutes** les zones puis écrit celles de `<groupe>.bigharmony.ini` ; un dossier `BigHarmony_N` absent est ignoré. Groupe : cartes 0x14/0x15 (table @0xf09fc, 28 lignes MB1/MB2/DB1) → A9 (208/2008), toutes les autres → G7.
+- Notices : `<type façade>.userguide.ini` (B78 = C4 Picasso), source absente ignorée.
+- Voix : `SD_DIR_TTS.bin` (tar GNU gzippé) est simplement décompressé sur la SD, sans contrôle fichier par fichier ; `SD_DIR_TTS_ctrl.bin` et `SD_DIR_TTS.crc` ne sont lus par aucun binaire. L'appli ne charge que les voix de la langue courante.
+- **Correction** : `f_BigQuick.bin` est couvert par `contract.dat` (taille + extrait de 140 octets) → tout paquet modifié doit régénérer le contrat.
+
+### 11.2 `repack/slim_c4.py`
+Retire AUDIO_BT, AUDIO_BT_256, upgrade_256.out, thèmes BigHarmony_2..5 (Peugeot, DS, A9), notices hors NAV B78, voix hors français/anglais (`--voix`, défaut `FrenchFr,EnglishGb`). Régénère ctrl.bin, *_ctrl.bin, l'archive des voix (en-têtes tar d'origine, .inf CRC32/SIZE/SIZE_n, _ctrl, .crc) et contract.dat (64 enregistrements au lieu de 115). Vérification intégrée (cascade ctrl + contrat rejoué).
+
+| Paquet | Taille | Vérification |
+|---|---|---|
+| d'origine | 1 149 Mo | — |
+| C4 (stock / correctif BT) | **233 Mo** | 74 entrées ctrl + 64 enregistrements de contrat OK |
+
+⚠ Pas pour une carte A9 (208/2008). Voix : guidage muet si l'écran est dans une autre langue que FR/EN.
+
+### 11.3 Mise à jour native dans l'émulateur (clé USB virtuelle)
+| Étape | État | Détail |
+|---|---|---|
+| Carte NAV hors A9 | **Ajouté** | `SMEG_BENCH_HW_IDENTITY=MB1,MB2,DB1` (`emu/wsl/patch_bench_hwid.py`). 5,9,9 et 5,10,9 : plantage BCM_SOUND (artefact) ; 3,3,4 refusée par le plugin (« NO Correct HW type ») ; **5,9,4** (ligne 0x10, groupe G7) retenue. |
+| Appli : contrat, compatibilité, « Continuer ? », contrôle clé | **Validé** | `UPG_PLUGIN_COMPATIBILITY_OK_UPGRADE`, `UPG_PLUGIN_MEDIA_OK`, STEP 3 → reboot. |
+| Reboot en boucle | **Corrigé** | Le micro façade simulé répondait `FF.FF.FF` → « communication avec le Renesas impossible » → reboot. `SMEG_BENCH_MCU_RELEASE=05.e3.01` (version de `RENESAS/FPComSMEG.mot.inf`). Journal natif lu par le shell : `/SYSTEM_TMP_DATA/spy/UPG/UPG_log.txt` (`read_upg_log.sh`). |
+| BootRom, Renesas, BigQuick, thème Citroën | **Validé** | BootRom déjà identique (page NAND 0x300, CRC 0x71242c66) ; BigHarmony_1 écrit. |
+| Gel au déballage de l'application | **Contourné** | Après formatage FlashFX, `tUpgDisp` (prio 100) boucle sur `vxTimeBaseGet` et affame `UpgTarWrtTask` (155) et les tâches FlashFX (255), restées à `vxTaskEntry`. `taskPrioritySet(taskNameToId("tUpgDisp"),250)` débloque immédiatement (`upg_disp_fix.sh`). Artefact émulateur. |
+| Voix sur SD, reboots suivants, démarrage sans clé | **En cours** | `upg_full.sh <zip>` puis `upg_resume.sh`. |
