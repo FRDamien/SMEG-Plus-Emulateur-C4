@@ -6,6 +6,12 @@ Ce dépôt **ne contient aucun fichier du firmware** (ni paquet de mise à jour,
 
 Tout fonctionne dans l'émulateur. **Rien n'est envoyé à une vraie voiture.**
 
+## Résultats en images
+
+[![Écran de mise à jour dans l'émulateur](docs/captures/maj_ecran_bleu.png)](docs/RESULTATS.md)
+
+Captures de l'émulateur : écran bleu de mise à jour, application après mise à jour, pages C4 → **[docs/RESULTATS.md](docs/RESULTATS.md)**
+
 ## Ce qui est apporté
 
 | Apport | Fichier | Détail |
