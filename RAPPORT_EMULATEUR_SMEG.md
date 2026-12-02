@@ -323,3 +323,11 @@ Retire AUDIO_BT, AUDIO_BT_256, upgrade_256.out, thèmes BigHarmony_2..5 (Peugeot
 | BootRom, Renesas, BigQuick, thème Citroën | **Validé** | BootRom déjà identique (page NAND 0x300, CRC 0x71242c66) ; BigHarmony_1 écrit. |
 | Gel au déballage de l'application | **Contourné** | Après formatage FlashFX, `tUpgDisp` (prio 100) boucle sur `vxTimeBaseGet` et affame `UpgTarWrtTask` (155) et les tâches FlashFX (255), restées à `vxTaskEntry`. `taskPrioritySet(taskNameToId("tUpgDisp"),250)` débloque immédiatement (`upg_disp_fix.sh`). Artefact émulateur. |
 | Voix sur SD, reboots suivants, démarrage sans clé | **En cours** | `upg_full.sh <zip>` puis `upg_resume.sh`. |
+
+### 11.4 Fin de mise à jour : « End of upgrade » ne veut pas dire « réussie » (2026-12-02, 11 h 30)
+| Constat | Détail |
+|---|---|
+| Mise à jour en plusieurs étapes | Avancement dans `/SYSTEM_TMP_DATA/step.bin` (Phases 0 à 6). Succès : création de `/SYSTEM_DATA/StartApp.txt` (copie de `ssm_boot.out.inf`), effacement de l'étape, « End of upgrade », reboot → l'application démarre. |
+| Échec silencieux en Phase 5 (carte SD) | Tout échec SD saute à la fin **en effaçant l'étape** sans créer StartApp.txt ; au démarrage suivant BootRom : « SSM_BOOT.OUT or starApp.txt not in /SYSTEM_DATA disk - SW upgrade required » → la mise à jour recommence à la Phase 0. |
+| Cause dans l'émulateur | Carte simulée 5,9,4 (index 0x10) : `ManageSD_8GB` ne connaît que 0x15 (1 partition) et 0x13/0x16/0x1a/0x1b (2 partitions) → « Failed to manage SD 8GB [May be Unknown device] » avec la SD virtuelle de 2 Go. Une carte 0x10 attend une SD > 8 Gio (3 partitions, `ManageSDMultiPartitions`). **Artefact du banc, pas du paquet.** Correctif : SD virtuelle de 16 Gio. |
+| Retrait de la clé | Clé laissée à chaque redémarrage ; retirée à chaud (QMP `device_del`) quand l'application démarre, comme dans la voiture (`upg_run.sh`). |
