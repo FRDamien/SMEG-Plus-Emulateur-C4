@@ -17,7 +17,7 @@ fi
 grep -q "BIG_SKIN\|UpgradeOneSkin" <<<"$T" && { pct=90; ph="thèmes de l'interface"; det=""; }
 grep -q "End Untar" <<<"$T" && grep -q "BIG_SKIN" <<<"$T" && { pct=93; ph="configuration, carte SD, voix, notices"; det="(peu de détail dans le journal)"; }
 grep -q "End of upgrade" <<<"$T" && { pct=99; ph="fin de passe, redémarrage"; det=""; }
-grep -q "abs_symbols_nav" <<<"$T" && { pct=100; ph="APPLICATION DÉMARRÉE"; det=""; }
+grep -q "DownloadAllSymbol(.*abs_symbols_nav" <<<"$T" && { pct=100; ph="APPLICATION DÉMARRÉE"; det=""; }
 [ $pct -gt 100 ] && pct=100; [ $pct -lt 0 ] && pct=0
 bar=$(printf '%*s' $((pct / 4)) '' | tr ' ' '#')$(printf '%*s' $((25 - pct / 4)) '' | tr ' ' '-')
 pid=$(pgrep -f qemu-system | head -1); el=$(( $(ps -o etimes= -p $pid) / 60 ))

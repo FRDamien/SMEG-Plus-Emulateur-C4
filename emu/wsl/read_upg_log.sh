@@ -6,7 +6,7 @@ pgrep -f qemu-system >/dev/null && bash /mnt/c/SMEG/emu/wsl/stop_emu.sh >/dev/nu
 unset SMEG_USB_MEDIA SMEG_USB_WORKING_MEDIA
 export SMEG_BENCH_HW_IDENTITY=${HWID:-5,9,4} FRESH=0
 cd ~; setsid bash /mnt/c/SMEG/emu/wsl/run_c4_bg.sh >/dev/null 2>&1 &
-for i in $(seq 1 120); do grep -qa abs_symbols_nav $P/interactive.serial.log 2>/dev/null && break; sleep 3; done
+for i in $(seq 1 120); do grep -qa "DownloadAllSymbol(.*abs_symbols_nav" $P/interactive.serial.log 2>/dev/null && break; sleep 3; done
 sleep 20
 python3 /mnt/c/SMEG/emu/wsl/vxsh.py $P/interactive.serial.sock 25 \
   'ls "/SYSTEM_TMP_DATA/spy/UPG"' 'copy "/SYSTEM_TMP_DATA/spy/UPG/UPG_log.txt"' 'copy "/SYSTEM_TMP_DATA/spy/log_error.txt"' \

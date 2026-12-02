@@ -21,7 +21,7 @@ export SMEG_BENCH_CLIM=
 CLIM=${CLIM-0300000d0d0000}
 (
   P=$R/artifacts/phase3; sleep 5
-  for i in $(seq 1 200); do grep -qa abs_symbols_nav $P/interactive.serial.log 2>/dev/null && break; sleep 3; done
+  for i in $(seq 1 200); do grep -qa "DownloadAllSymbol(.*abs_symbols_nav" $P/interactive.serial.log 2>/dev/null && break; sleep 3; done
   sleep 60
   cd $R
   python3 emulation/ui_control.py --socket $P/interactive.qmp --vehicle-network healthy --stationary \

@@ -21,7 +21,7 @@ done
 grep -aq "End of upgrade" $L/upg_full_boot$n.log || { echo "pas de fin de mise a jour apres $n boots : arret"; exit 1; }
 unset SMEG_USB_MEDIA SMEG_USB_WORKING_MEDIA
 cd ~; setsid bash /mnt/c/SMEG/emu/wsl/run_c4_bg.sh >/dev/null 2>&1 &
-for i in $(seq 1 120); do grep -qa abs_symbols_nav $P/interactive.serial.log 2>/dev/null && break; sleep 5; done
+for i in $(seq 1 120); do grep -qa "DownloadAllSymbol(.*abs_symbols_nav" $P/interactive.serial.log 2>/dev/null && break; sleep 5; done
 cd ~/smeg/repo
 grep -aq "/bd0" $P/interactive.serial.log && echo "ATTENTION : une cle USB est vue au demarrage"
 for t in 60 90 120; do sleep 30; python3 emulation/ui_control.py --socket $P/interactive.qmp --screenshot $L/screens/apres_maj_$t.ppm >/dev/null 2>&1; done

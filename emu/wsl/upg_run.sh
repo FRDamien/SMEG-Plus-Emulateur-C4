@@ -16,7 +16,7 @@ for n in $(seq 1 ${2:-6}); do
   sleep 20
   APP=0
   while pgrep -f qemu-system >/dev/null; do
-    if grep -qa abs_symbols_nav $P/interactive.serial.log 2>/dev/null; then APP=1; break; fi
+    if grep -qa "DownloadAllSymbol(.*abs_symbols_nav" $P/interactive.serial.log 2>/dev/null; then APP=1; break; fi
     sleep 15
   done
   tr -cd '\11\12\15\40-\176' < $P/interactive.serial.log > $L/upg_run_boot$n.log
