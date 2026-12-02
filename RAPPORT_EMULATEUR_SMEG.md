@@ -331,7 +331,7 @@ Retire AUDIO_BT, AUDIO_BT_256, upgrade_256.out, thèmes BigHarmony_2..5 (Peugeot
 | Échec silencieux en Phase 5 (carte SD) | Tout échec SD saute à la fin **en effaçant l'étape** sans créer StartApp.txt ; au démarrage suivant BootRom : « SSM_BOOT.OUT or starApp.txt not in /SYSTEM_DATA disk - SW upgrade required » → la mise à jour recommence à la Phase 0. |
 | Cause dans l'émulateur | Carte simulée 5,9,4 (index 0x10) : `ManageSD_8GB` ne connaît que 0x15 (1 partition) et 0x13/0x16/0x1a/0x1b (2 partitions) → « Failed to manage SD 8GB [May be Unknown device] » avec la SD virtuelle de 2 Go. Une carte 0x10 attend une SD > 8 Gio (3 partitions, `ManageSDMultiPartitions`). **Artefact du banc, pas du paquet.** Correctif : SD virtuelle de 16 Gio. |
 | Retrait de la clé | Clé laissée à chaque redémarrage ; retirée à chaud (QMP `device_del`) quand l'application démarre, comme dans la voiture (`upg_run.sh`). |
-| Écran bleu de mise à jour | Dessiné par `UpgradeDisplayTask` (`OSDApi::setText`) avec le pilote GLES/PowerVR embarqué dans upgrade.out. Noir dans l'émulateur : `WaitForPreviousFrame` → `PollForValue` attend un mot « image terminée » écrit par le GPU, que le modèle PowerVR n'écrit pas → boucle (= cause du gel contourné). Amélioration possible : écrire ce mot dans le modèle. |
+| Écran bleu de mise à jour | Dessiné par `UpgradeDisplayTask` (`OSDApi::setText`) avec le pilote GLES/PowerVR embarqué dans upgrade.out. Noir dans l'émulateur : `WaitForPreviousFrame` → `PollForValue` attend un mot « image terminée » écrit par le GPU, que le modèle PowerVR n'écrit pas → boucle (= cause du gel contourné). **Corrigé (2026-12-02, 15 h)** : le mot est remis à 0 par l'ISR logicielle `MBXIsr` du pilote, jamais déclenchée par le modèle MBX ; `patch_pvr_frame_done.py` (`SMEG_UPGRADE_GL_AUTO=1`) détecte l'adresse de chargement d'upgrade.out et active le pont GL hôte déjà existant (`smeg_gles_upgrade_aliases.inc`) → l'écran bleu s'affiche (versions, étape, « Upgrade in progress », place libre SD) et le gel disparaît **sans** contournement de priorité (thème écrit à 21 % en 6 min). Réserve : texte magenta, couleur réelle à confirmer sur la voiture. |
 
 ### 11.5 Mise à jour native complète du paquet C4 (233 Mo, voix FR+EN) : VALIDÉE (2026-12-02, 13 h 25)
 | Contrôle | Résultat |
@@ -340,3 +340,13 @@ Retire AUDIO_BT, AUDIO_BT_256, upgrade_256.out, thèmes BigHarmony_2..5 (Peugeot
 | Interface | Écran radio Citroën en français (`logs/screens/upg_run_180.png`) ; heure remise à zéro par la mise à jour. |
 | Carte SD | 3 partitions créées (carte > 8 Gio) ; `/sdhc:0/Data_Base/TTS` = global, FrenchFr, EnglishGb, Bernard, Juliette, Elizabeth, Simon (+ modules French, English et des 4 voix) ; notice sur `/sdhc:2/UserGuide`. |
 | Voix | `/SYSTEM/Data_base/SD_DIR_TTS.bin.size` = .inf du paquet réduit (131 234 067 o) — copié seulement après décompression réussie. |
+
+### 11.6 Paquet patché refusé au démarrage : somme de l'en-tête BigQuick (2026-12-02, 15 h) — CORRIGÉ
+
+Première mise à jour complète avec le paquet Bluetooth : la copie se termine, puis SSM_Boot affiche
+« Error of checksum for meta_base / ERROR during load_MetaHeader / Reboot in upgrade mode asked » et l'application ne démarre plus.
+`ssm_boot.out` `load_MetaHeader` (@000235b4) relit les 64 premiers octets de BigQuick en NAND : mot 0 = 0x10004,
+**mot 6 = somme des mots 1..5** (taille décompressée, text, data, bss, taille comprimée), mot 7 = 0xdeadbeef ;
+de même mot 14 = somme des mots 9..13 (flux 2). `repack_smeg.py` changeait la taille comprimée (mot 5) sans recalculer le mot 6
+(valeur d'erreur 0x592dfad = recalcul exact). Corrigé : recalcul + `check_meta_header`, et `slim_c4.py --verifier` refait ce contrôle.
+Après cet échec, les démarrages suivants de l'émulateur ne relançaient pas la mise à jour : la récupération avec une clé d'origine reste à vérifier.
