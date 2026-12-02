@@ -220,8 +220,91 @@ def reduire_tts(z, langues, log):
             'NAV/SD_DIR_TTS_ctrl.bin': ctrl, 'NAV/SD_DIR_TTS.crc': crc}
 
 
+def _tar_entete(modele, nom, taille):
+    """En-tête tar 512 o pour un nouveau fichier, copié d'un membre voisin (mode, uid, date…) : nom, taille, somme."""
+    h = bytearray(modele[:512])
+    h[0:100] = nom.encode().ljust(100, b'\0')
+    h[124:136] = b'%011o\0' % taille
+    h[148:156] = b' ' * 8
+    h[148:156] = b'%06o\0 ' % sum(h)
+    return bytes(h)
+
+
+def logos_radio(z, dossier, log):
+    """Logos radio : on ne garde que la France, on ajoute/remplace les logos de `dossier` (Large/Medium/Small/FR_*.png
+    + logos_recuperes.csv « PI;nom;fichier;… », PI multiples séparés par |) et on réécrit RadioLogo.sqlite
+    (table PI_Logo_List : ID, CC, PI, Logo — l'autoradio associe le code PI RDS reçu au fichier).
+    Tout est dans NAV/system.bin (tar gzip) : on régénère system.bin, system.bin.inf et system_ctrl.bin."""
+    import csv, gzip, os, sqlite3, tempfile
+    s32 = lambda v: v - (1 << 32) if v >= (1 << 31) else v
+    raw = gzip.decompress(z.read(P + 'NAV/system.bin'))
+    membres = list(_tar_membres(raw))
+    LOGO, DB = 'Data_base/radio/logo/', 'Data_base/sqlite/RadioLogo.sqlite'
+    # 1. table PI -> logo : lignes FR d'origine, puis les nouveaux logos (prioritaires)
+    db_orig = next(d for n, _, _, d in membres if n == DB)
+    tmp = tempfile.NamedTemporaryFile(delete=False, suffix='.sqlite'); tmp.write(db_orig); tmp.close()
+    c = sqlite3.connect(tmp.name)
+    table = {pi: logo for pi, logo in c.execute("SELECT PI, Logo FROM PI_Logo_List WHERE CC='FR'")}
+    nouveaux = {}
+    for row in csv.DictReader(open(os.path.join(dossier, 'logos_recuperes.csv'), encoding='utf-8'), delimiter=';'):
+        f = row['fichier'].strip()
+        for t in ('Large', 'Medium', 'Small'):
+            nouveaux[t + '/' + f] = open(os.path.join(dossier, t, f), 'rb').read()
+        for pi in row['PI'].split('|'):
+            if pi.strip():
+                table[pi.strip().upper()] = f
+    c.execute('DELETE FROM PI_Logo_List')
+    for i, (pi, logo) in enumerate(sorted(table.items(), key=lambda x: (x[1], x[0])), 1):
+        c.execute('INSERT INTO PI_Logo_List (ID, CC, PI, Logo) VALUES (?,?,?,?)', (str(i), 'FR', pi, logo))
+    c.commit(); c.execute('VACUUM'); c.close()
+    db = open(tmp.name, 'rb').read(); os.unlink(tmp.name)
+    utiles = {v.strip() for v in table.values()}  # la base d origine a des noms suivis d espaces (FR_CherieFM.png   …)
+    # 2. nouveau tar : logos FR utiles (nouveaux en priorité), base remplacée, le reste intact
+    modele = next(b for n, _, b, _ in membres if n.startswith(LOGO))
+    sortie, contenu, vus = [], {}, set()
+    for n, sz, b, d in membres:
+        if n.startswith(LOGO):
+            rel = n[len(LOGO):]
+            if os.path.basename(rel) not in utiles or rel in nouveaux:
+                continue
+        elif n == DB:
+            b, d = _tar_entete(b, n, len(db)) + db + b'\0' * (-len(db) % 512), db
+        sortie.append(b); contenu[n] = d; vus.add(n)
+    for rel, data in sorted(nouveaux.items()):
+        n = LOGO + rel
+        sortie.append(_tar_entete(modele, n, len(data)) + data + b'\0' * (-len(data) % 512)); contenu[n] = data
+    manquants = [f for f in utiles if not any(k.endswith('/' + f) for k in contenu)]
+    if manquants:
+        raise SystemExit('logos référencés mais absents : %s' % manquants)
+    tar = b''.join(sortie) + b'\0' * 1024
+    tar += b'\0' * (-len(tar) % 10240)
+    gz = gzip.compress(tar, compresslevel=9, mtime=0)
+    tailles = [len(d) for d in contenu.values()]
+    inf = 'CRC32: %d\r\nSIZE: %d\r\n' % (s32(zlib.crc32(gz)), sum(tailles))
+    inf += ''.join('SIZE_%d: %d\r\n' % (k, sum(-(-t // (k * 1024)) * k * 1024 for t in tailles)) for k in (1, 2, 4, 8, 16, 32))
+    queue = z.read(P + 'NAV/system.bin.inf').split(b'SIZE_32:', 1)[1].split(b'\r\n', 1)[1]
+    # 3. system_ctrl.bin : un enregistrement par fichier du tar (/SYSTEM/<nom>, type 2 = CRC32)
+    head, recs = ctrl_parse(z.read(P + 'NAV/system_ctrl.bin'))
+    par_nom = {r[0]: r for r in recs}
+    nouv = []
+    for r in recs:
+        n = r[0][len('/SYSTEM/'):]
+        if n not in contenu:
+            continue
+        nouv.append((r[0], r[1], zlib.crc32(contenu[n]) if r[1] == 2 else (len(contenu[n]) if r[1] == 1 else r[2])))
+    for n in contenu:
+        if '/SYSTEM/' + n not in par_nom:
+            nouv.append(('/SYSTEM/' + n, 2, zlib.crc32(contenu[n])))
+    n_fr = sum(1 for n in contenu if n.startswith(LOGO))
+    log('logos radio : %d -> %d fichiers (FR seulement, %d nouveaux/remplacés), %d codes PI, system.bin %.1f -> %.1f Mo'
+        % (sum(1 for n, *_ in membres if n.startswith(LOGO)), n_fr, len(nouveaux), len(table),
+           len(z.read(P + 'NAV/system.bin')) / 1e6, len(gz) / 1e6))
+    return {'NAV/system.bin': gz, 'NAV/system.bin.inf': inf.encode() + queue,
+            'NAV/system_ctrl.bin': ctrl_build(head, nouv)}
+
+
 # ------------------------------------------------------------------ construction
-def construire(source, sortie, log=print, langues=('FrenchFr', 'EnglishGb')):
+def construire(source, sortie, log=print, langues=('FrenchFr', 'EnglishGb'), logos=None):
     z = zipfile.ZipFile(source)
     gardes = {i.filename[len(P):] for i in z.infolist() if not i.is_dir() and classer(i.filename[len(P):])[0]}
     petits = {}
@@ -236,7 +319,9 @@ def construire(source, sortie, log=print, langues=('FrenchFr', 'EnglishGb')):
     modifies = {}
     if langues:
         modifies = reduire_tts(z, langues, log)
-        petits.update(modifies)
+    if logos:
+        modifies.update(logos_radio(z, logos, log))
+    petits.update(modifies)
 
     # *_ctrl.bin de second niveau (racine du paquet)
     for nom in sorted(k for k in petits if k.endswith('_ctrl.bin') and '/' not in k):
@@ -376,6 +461,8 @@ def main():
     ap.add_argument('sortie', nargs='?')
     ap.add_argument('--inventaire', action='store_true')
     ap.add_argument('--verifier', action='store_true', help='source = paquet réduit à revérifier')
+    ap.add_argument('--logos', help='dossier de logos radio FR (Large/Medium/Small + logos_recuperes.csv) : '
+                    'logos étrangers retirés, logos FR ajoutés, RadioLogo.sqlite réécrite')
     ap.add_argument('--voix', default='FrenchFr,EnglishGb',
                     help="langues des voix gardées (défaut FrenchFr,EnglishGb ; 'toutes' = archive d'origine)")
     a = ap.parse_args()
@@ -384,7 +471,7 @@ def main():
     elif a.inventaire or not a.sortie:
         inventaire(a.source)
     else:
-        construire(a.source, a.sortie, langues=None if a.voix == 'toutes' else tuple(a.voix.split(',')))
+        construire(a.source, a.sortie, langues=None if a.voix == 'toutes' else tuple(a.voix.split(',')), logos=a.logos)
         verifier(a.sortie)
 
 
