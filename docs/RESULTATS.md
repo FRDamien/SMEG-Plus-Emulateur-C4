@@ -58,3 +58,15 @@ C'est l'ordre du carrousel du bureau (`RequestNextApplication`, une fonction pr�
 ![Easter egg](captures/easter_egg_internet_long.png)
 
 Un appui long sur la touche Internet de la façade ouvre une fenêtre d'information existante du firmware, avec un texte libre. Un appui court ouvre toujours Internet, et l'appui long sur Réglages ouvre toujours la page version. Voir `repack/easter_egg_plan.md`.
+
+## Faux « mirror screen » : appui long Internet → navigateur plein écran (patch, 2026-12-03)
+
+![Faux mirror](captures/mirror_appui_long_internet.png)
+
+Ce patch remplace l'easter egg. Un appui long sur la touche Internet ouvre l'écran de la **notice** de l'autoradio, un navigateur QtWebKit en plein écran sans barre d'adresse. Le patch y substitue une adresse choisie, pour l'instant `http://www.google.fr`. Le but est d'afficher plus tard, à l'arrêt, une page servie par le téléphone.
+
+- **La capture :** c'est l'écran obtenu dans l'émulateur environ 30 s après l'appui long. On voit une vue noire avec seulement le bouton de fermeture (croix). L'émulateur n'a ni rendu web ni réseau, donc la page elle-même n'apparaît pas.
+- **La preuve que l'adresse est bien transmise** vient d'une trace gdb dans QEMU (`emu/wsl/trace_mirror.py`), sur le paquet installé par le chemin natif. Au retour de `CreateLoadURL`, la chaîne envoyée au module Internet vaut `http://www.google.fr` au lieu de `qrc:/UserGuide/index_FR.html`.
+- **Ce qui marche toujours :** l'appui court sur Internet ouvre Internet, l'appui long sur Réglages ouvre la page version, et le patch Bluetooth et le comodo sont en mémoire.
+- **Ce qui n'a pas été vérifié :** l'affichage réel de la page, le partage de connexion du téléphone, et « Aide interactive » après le patch. Comme la notice d'origine, l'écran reste bloqué en roulant.
+- **Erreur corrigée en route :** la première version ne remplaçait pas l'adresse. Le `std::wstring` du firmware est de type Dinkumware (texte en +4, taille en +0x14, capacité en +0x18), et non GNU comme le supposait le patch. La simulation unicorn reposait sur la même hypothèse fausse, si bien qu'elle passait quand même. Les détails sont dans `repack/mirror_plan.md` §9.

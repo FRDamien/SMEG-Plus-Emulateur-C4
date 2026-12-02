@@ -2,7 +2,9 @@
 
 Firmware NAV 5.43.A.R2. Flux 1 = `f_BigQuick.bin.dec` @0x01000000 ; flux 2 (module Internet) =
 `f_BigQuick_2.bin.dec` @0x04c00000 (memset/inflate à 0x4c00000 dans ssm_boot load_MetaPostponed).
-Statut : **analyse seulement**, rien n'a été patché ni testé.
+Statut (2026-12-02 soir) : patch écrit (`repack\patch_mirror.py`, variante AVEC drapeau, URL par défaut
+http://www.google.fr), octets d'origine contrôlés et **émulation unicorn OK** (section 8).
+**Pas encore testé dans QEMU ni dans la voiture.** Remplace l'easter egg (mêmes adresses : ne pas cumuler).
 
 ## Verdict
 **Faisable en partie, avec une bonne confiance, en ne patchant QUE le flux 1** (le flux 2 reste tel quel,
@@ -115,3 +117,112 @@ Nouveaux éléments :
 - Non-régression : « Aide interactive » ouvre toujours la notice ; Internet court ; Réglages long ;
   Audio long.
 - Voiture (à l'arrêt) : appairage PAN, page servie par le téléphone, rendu, dimension de la zone.
+
+## 8. Patch (`repack\patch_mirror.py`)
+```
+py -I repack\patch_mirror.py --emuler                                  # contrôle + unicorn, rien n'est écrit
+py -I repack\patch_mirror.py SORTIE.dec --json SORTIE.json [--url http://192.168.44.1:8080/] [--internet-au-relachement]
+py repack\repack_smeg.py SORTIE.json ...  puis  slim_c4.py              (comme pour l'easter egg)
+```
+Il part du `f_BigQuick.bin.dec` d'ORIGINE, refuse une image déjà patchée easter egg (octets d'origine
+contrôlés) et refuse d'écraser la source. Pas de chevauchement avec le patch BT (0x01826638,
+0x0182664c) ni avec le comodo (0x024f9fe8 sur 36 o, 0x02521dc8) : c'est vérifié par le script.
+Le JSON peut donc être fusionné avec ceux du BT et du comodo.
+
+| Adresse | Avant | Après | Rôle |
+|---|---|---|---|
+| 0x02f47b5c | fe59526c | ff550050 | KIM_15 cas 0x400 -> 0x02497b00 (= easter egg P1) |
+| 0x02497b00 | 39291534 7d2903a6 4e800421 | 388064d1 38a00048 4b04526c | SendKeyEventNoAutoRepeat(0x64d1,0x48) (= P2) |
+| 0x0249f2d4 | 480001bc | 4bff87a5 | HandleKeyboardMessage -> `bl 0x02497a78` (= P3) |
+| 0x02497a78 (136 o) | do_test_engg_cheat_code | EGG2 partie 1 | prologue d'origine ; touche 0x48 ? ; r29=this ; FLAG=0x4d495252 ; `stwu r1,-0x130` ; C1(msg=r1+8) ; Create(msg,8,0x35,0x16) ; `b 0x02497b50` |
+| 0x02497b50 (68 o) | fin de do_test_engg_cheat_code | EGG2 partie 2 | SendMessage(this,msg) ; D1(msg) ; `addi r1,r1,0x130` ; épilogue d'origine ; `b 0x0249f490` |
+| 0x026f3cf4 | 9421ffe0 | 48196268 | CreateLoadURL : `b 0x02889f5c` |
+| 0x02889f5c (176 o) | do_test_TFT_available | HOOK | prologue = celui du FDE de la zone ; si FLAG==MAGIC et url commence par "qrc:" (mots 0x00710072 0x0063003a ; texte lu en +4 de la wstring Dinkumware, pointeur si capacité >= 8, voir §9) -> `wstring::operator=(url, L"<URL>")` @0216d9b4 ; restaure r3/r4/LR/r31 ; `stwu r1,-0x20(r1)` ; `b 0x026f3cf8` |
+| 0x02889b44 (28 o) | do_test_Rosace_update | STUB | `FLAG=0` ; `b CreateNotificationCommand` (bctr, LR conservé) |
+| 0x028899e4 (44 o pour google) | do_test_Rosace_enable | URL UTF-16BE + NUL | max 175 caractères |
+| 0x0249c48c / 0x0249d2cc | 3d200270 39297a84 | 3d200289 39299b44 | les 2 envois d'« Aide interactive » passent par le STUB |
+
+Les octets complets sont affichés par `--verifier`. Un exemple est produit dans le scratchpad (mirror.json).
+
+### Contrôle des zones
+- **do_test_Rosace_enable/update/status/init + do_test_TFT_available (0x028899e4..0x0288a038)** :
+  - aucune branche ni paire lis/addi (ou ld/st) n'y mène, aucun mot pointant dans la zone. Le balayage
+    couvre le flux 1 (hors branches internes), le flux 2, vxWorks.bin (BSP 512), ssm_boot.out, tous les
+    libcheatcode_*.out, db_dwnl_gl.out et les .out racine.
+  - Seuls renvois : les 5 FDE de `.eh_frame` (0x034d5244…).
+  - Les noms n'existent que dans `abs_symbols_base.txt.gz` (table de symboles du shell). Aucune chaîne
+    "do_test" ailleurs, donc pas d'appel par dlsym au démarrage. Ce ne sont pas des `_GLOBAL__I_`
+    (constructeurs).
+  - HOOK est dans do_test_TFT_available, dont le FDE n'a **pas de LSDA** et dont le CFA vaut r31+0x30.
+    Le prologue est recopié à l'identique : une exception levée dans operator= se déroulerait
+    correctement vers l'appelant de CreateLoadURL.
+  - URL et STUB ne contiennent aucun appel (STUB fait un saut terminal).
+- **FLAG 0x0377d700** :
+  - ssm_boot fait `memset(0x01000000, 0, taille 0x2604450 + 4 + bss 0x17922c)`, ce qui met à zéro
+    jusqu'à 0x0377d680.
+  - Le pool commence à `taille+bss+0x1000400` = 0x0377da7c. Le mot est donc **hors .bss, jamais remis
+    à zéro** (contenu au démarrage indéterminé, d'où la valeur repère sur 32 bits `MIRR`).
+  - Il est **inscriptible** : `vmStateSet(WRITABLE_NOT)` ne vise que le texte (0x01000000..0x033c9000),
+    et la page 0x0377d000 contient aussi du .bss et le début du pool.
+  - Aucune référence dans aucun binaire. Le seul accès voisin est 0x0377d67c, champ de `pvrQwsDisplay`
+    dans le .bss.
+  - Effet d'une valeur résiduelle égale à MAGIC (redémarrage à chaud après usage) : la notice ouverte
+    par un autre chemin qu'« Aide interactive » afficherait l'URL. Aucun autre chemin n'est connu, donc
+    sans effet pratique.
+
+### Émulation unicorn (`--emuler`) : tout OK
+1. KIM cmd 0x400 -> SendKeyEventNoAutoRepeat(this,0x64d1,0x48,0) ; 0x3fd inchangé ('F' -> 0x64ca) ;
+   0x401 rien ; pile restaurée.
+2. Config touche 0x48 -> C1(msg), CreateNotificationCommand(msg,**8,0x35,0x16**), SendMessage(this,msg),
+   D1(msg), avec msg sur la pile et FLAG=MAGIC avant l'envoi. Retour en 0x0249f490 avec r1, r13..r31
+   intacts. Touche 0x41 -> aucun appel, FLAG inchangé.
+3. CreateLoadURL avec FLAG=MAGIC et L"qrc:/UserGuide/index_FR.html" -> L"http://www.google.fr"
+   (operator= simulé). Avec FLAG=0, ou avec une URL http, l'URL est inchangée. Dans tous les cas, reprise
+   en 0x026f3cf8 avec un cadre de 0x20, r3/r4/LR/r13..r31 intacts.
+4. Aide interactive (2 sites) -> FLAG=0 puis CreateNotificationCommand(msg,8,0x35,0x16), registres
+   intacts.
+(Les fonctions appelées sont simulées : non testés en vrai = SendMessage, operator= de libstdc++,
+module Internet.)
+
+### Tests QEMU à faire
+- Paquet : JSON mirror (+ BT + comodo) -> repack_smeg -> slim_c4 ; installation ; démarrage.
+- Points d'arrêt GDB :
+  - 0x02497b00 : KIM reçoit 0x400 ?
+  - 0x02497a78 : Config reçoit la touche 0x48 ?
+  - 0x02707a84 : r4=8, r5=0x35, r6=0x16 ?
+  - 0x04cacbc4 : HandleSystemMessage côté Internet.
+  - 0x026f3cf4 / 0x02889fbc : URL remplacée ?
+  - Lecture RAM 0x0377d700 : 0x4d495252 après un appui long, 0 après « Aide interactive ».
+- Journal attendu (spy Internet) : « INT_OPEN_HELP_MENU », puis `INET_EVENT_URL_CHANGED` avec
+  `http://www.google.fr`. La vue web est noire dans l'émulateur : on contrôle donc la requête, par exemple
+  avec `~/smeg/repo/scripts/simulate_browser_network.py` et `--url` pointant vers ce serveur.
+- Non-régressions :
+  - Réglages -> Aide interactive -> vraie notice, y compris APRÈS un appui long ;
+  - appui long puis retour à l'écran notice (rafraîchissement) -> toujours l'URL ;
+  - Internet court ;
+  - Réglages long (page version) ;
+  - Audio long (cheat-code) ;
+  - comodo ;
+  - plus de popup « Coucou ».
+- Incertitudes restantes :
+  - le Bluetooth PAN et la route IP ;
+  - le MJPEG dans QtWebKit 4.5 ;
+  - la taille de la zone 0x5dc ;
+  - la réception de l'état 4 de la touche 0x1b par la façade réelle (déjà validée dans l'émulateur
+    pour l'easter egg) ;
+  - masquage en roulant (voulu).
+
+## 9. Test QEMU du 2026-12-02 et correction de l'accroche
+
+**1er paquet (v1) installé :** l'appui long ouvre bien la vue notice (écran noir, seulement la croix) et le drapeau passe à « MIRR ». Mais l'URL n'était **pas** remplacée : la RAM ne contenait que `qrc:/UserGuide/index_FR.html`.
+
+**Trace gdb** (`emu/wsl/trace_mirror.py`, stub gdb de QEMU, mémoire physique) :
+- `CreateLoadURL` est appelé depuis le module Internet (lr = 0x04cd41c4), r4 = adresse de la wstring.
+- La wstring du firmware n'a **pas** la structure GNU (pointeur sur le texte en +0) que supposaient l'accroche et la simulation unicorn. C'est une wstring **Dinkumware** : +0 proxy, +4 tampon de 8 wchar_t **ou** pointeur sur le texte (si capacité >= 8), +0x14 taille, +0x18 capacité. Mesure : taille 0x1c (28 caractères), capacité 0x1f, texte en *(+4).
+- L'accroche lisait donc le mauvais mot, le test « qr » échouait et l'adresse restait inchangée. La simulation unicorn passait, car elle reposait sur la même hypothèse fausse.
+
+**Correction (`patch_mirror.py`) :** `lwz r0,0x18(r4) ; cmplwi cr7,r0,8 ; addi r9,r4,4 ; blt cr7,court ; lwz r9,4(r4)`, puis les mêmes tests « qr » « c: ». La simulation unicorn utilise maintenant la vraie structure : texte long sur le tas et texte court dans le tampon, avec et sans drapeau. Les 5 cas passent.
+
+**Vérification dans QEMU** (accroche injectée en RAM de l'émulateur, puis paquet complet réinstallé) : au retour de `CreateLoadURL` (0x04cd41c4), la wstring vaut `http://www.google.fr` (taille 0x14). C'est elle qui part vers le module Internet. `BrowserWrapper_loadUrl` et `QWebView_load` ne sont pas appelés sur ce chemin : la notice charge sa page par une autre voie, non tracée. La vue web reste noire dans l'émulateur (rendu QtWebKit et réseau absents), donc l'affichage de Google lui-même n'est pas vérifiable ici.
+
+**Leçon :** une simulation unicorn ne valide que les hypothèses qu'on lui donne. Les structures C++ (wstring, QString) doivent être mesurées en RAM réelle dans QEMU.

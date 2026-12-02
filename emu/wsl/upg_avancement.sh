@@ -3,7 +3,7 @@
 #   upg_avancement.sh            (une ligne)
 # Repères mesurés sur une passe complète (2026-12-02) : thème = blocs 10624 -> 42480, application = 851 fichiers.
 P=$HOME/smeg/repo/artifacts/phase3; LOG=$P/interactive.serial.log
-pgrep -f qemu-system >/dev/null || { echo "émulateur arrêté (redémarrage entre deux passes ?)"; tail -2 $(ls -t /tmp/upg_full_final.log /tmp/upg_full.log /tmp/upg_run.log 2>/dev/null | head -1) 2>/dev/null; exit 0; }
+pgrep -f qemu-system >/dev/null || { echo "émulateur arrêté (redémarrage entre deux passes ?)"; tail -2 $(ls -t /tmp/upg_full_mirror.log /tmp/upg_full_final.log /tmp/upg_full.log /tmp/upg_run.log 2>/dev/null | head -1) 2>/dev/null; exit 0; }
 T=$(tr -cd '\11\12\15\40-\176' < "$LOG")
 pct=1; ph="démarrage"; det=""
 grep -q "UpgradeStart" <<<"$T" && { pct=3; ph="contrôles de la clé USB"; }
@@ -21,5 +21,5 @@ grep -q "DownloadAllSymbol(.*abs_symbols_nav" <<<"$T" && { pct=100; ph="APPLICAT
 [ $pct -gt 100 ] && pct=100; [ $pct -lt 0 ] && pct=0
 bar=$(printf '%*s' $((pct / 4)) '' | tr ' ' '#')$(printf '%*s' $((25 - pct / 4)) '' | tr ' ' '-')
 pid=$(pgrep -f qemu-system | head -1); el=$(( $(ps -o etimes= -p $pid) / 60 ))
-R=$(ls -t /tmp/upg_full_final.log /tmp/upg_full.log /tmp/upg_run.log 2>/dev/null | head -1); passe=$(( $(grep -c "boot [1-9][0-9]* :" $R 2>/dev/null) + 1 ))
+R=$(ls -t /tmp/upg_full_mirror.log /tmp/upg_full_final.log /tmp/upg_full.log /tmp/upg_run.log 2>/dev/null | head -1); passe=$(( $(grep -c "boot [1-9][0-9]* :" $R 2>/dev/null) + 1 ))
 echo "[$bar] $pct %  passe $passe, $el min  |  $ph${det:+  —  $det}"
