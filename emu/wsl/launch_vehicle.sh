@@ -13,7 +13,8 @@ if [ -n "${SMEG_VEH_LANG:-}" ]; then
   B0=$(printf %02x $(( 0x80 | (SMEG_VEH_LANG << 2) )))
   python3 /mnt/c/SMEG/emu/wsl/qmp_set.py artifacts/phase3/interactive.qmp bench-can "0f:${B0}040000000000" > artifacts/phase3/veh_lang.log 2>&1 &
 fi
-# Façade virtuelle : C4 (PANEL=c4, défaut) ou celle de l auteur (PANEL=orig)
+# Façade virtuelle : C4 (PANEL=c4, défaut) ou celle de l auteur (PANEL=orig) ; une seule fenêtre à la fois
+pkill -f "c4_panel.py|front_panel.py" 2>/dev/null
 if [ "${PANEL:-c4}" = c4 ]; then
   ( sleep 8; python3 /mnt/c/SMEG/emu/wsl/c4_panel.py --socket artifacts/phase3/interactive.qmp > artifacts/phase3/front-panel.log 2>&1 ) &
 else
