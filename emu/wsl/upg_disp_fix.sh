@@ -1,13 +1,17 @@
 #!/usr/bin/env bash
-# Contournement émulateur : pendant la mise à jour, la tâche d'affichage tUpgDisp (prio 100) boucle sur
-# vxTimeBaseGet et affame les tâches d'écriture (UpgTarWrtTask 155, FTCMP FlashFX 255) -> mise à jour figée
-# (constaté 2026-12-02, débloqué immédiatement par taskPrioritySet). Ce guetteur baisse sa priorité à 250
-# à chaque démarrage tant qu'une mise à jour tourne. Arrêt : quand upg_cycle.sh n'est plus là.
-cd ~/smeg/repo; S=artifacts/phase3/interactive.serial.sock
+# Contournement émulateur : pendant la mise à jour, la tâche d'affichage tUpgDisp (prio 100) attend en boucle le
+# mot « image terminée » du GPU (WaitForPreviousFrame -> PollForValue, non écrit par le modèle PowerVR) et affame
+# les tâches d'écriture (UpgTarWrtTask 155, FTCMP FlashFX 255) -> mise à jour figée. On baisse sa priorité à 250.
+# Déclencheur : on n'attend aucun message du journal (VxWorks en perd) ; tant qu'un script de mise à jour tourne,
+# on essaie toutes les 60 s sur l'émulateur courant ; une fois réussi, on attend le démarrage suivant (nouveau PID).
+cd ~/smeg/repo; S=artifacts/phase3/interactive.serial.sock; DONE=""
 while pgrep -f "bash /mnt/c/SMEG/emu/wsl/upg_(cycle|full|finish|continue|run).sh" >/dev/null; do
-  if [ -S $S ] && tr -cd '\11\12\15\40-\176' < artifacts/phase3/interactive.serial.log 2>/dev/null | grep -aq "StaticUpgradeDisplayTask"; then
-    python3 /mnt/c/SMEG/emu/wsl/vxsh.py $S 15 'taskPrioritySet(taskNameToId("tUpgDisp"),250)' 2>/dev/null | tr -cd '\11\12\15\40-\176' | grep -aq "value = 0 = 0x0" \
-      && { echo "$(date +%T) tUpgDisp -> 250"; while [ -S $S ] && pgrep -f qemu-system >/dev/null; do sleep 5; done; }
+  Q=$(pgrep -f "qemu-system-ppc" | head -1)
+  if [ -n "$Q" ] && [ "$Q" != "$DONE" ] && [ -S $S ]; then
+    if python3 /mnt/c/SMEG/emu/wsl/vxsh.py $S 10 'taskPrioritySet(taskNameToId("tUpgDisp"),250)' 2>/dev/null \
+         | tr -cd '\11\12\15\40-\176' | grep -aq "value = 0 = 0x0"; then
+      echo "$(date +%T) qemu $Q : tUpgDisp -> 250"; DONE=$Q
+    fi
   fi
-  sleep 15
+  sleep 60
 done
