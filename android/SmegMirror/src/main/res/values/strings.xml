@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="touch_label">SmegMirror : contrôle tactile</string>
+    <string name="touch_desc">Permet de piloter ce téléphone en touchant l\'écran de l\'autoradio, quand SmegMirror partage l\'écran. Le service rejoue uniquement les appuis, les glissés et les touches Retour, Accueil et Récents envoyés par la page de SmegMirror. Il ne lit pas le contenu de l\'écran et ne collecte aucune donnée. Attention : sans code PIN, tout appareil connecté au même réseau que le téléphone pendant le partage peut aussi envoyer ces commandes. Désactivez ce service quand vous ne l\'utilisez pas.</string>
+</resources>

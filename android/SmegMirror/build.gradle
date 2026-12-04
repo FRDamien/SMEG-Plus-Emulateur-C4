@@ -1,0 +1,25 @@
+// Projet à module unique (le projet racine est l'application). Aucune dépendance.
+// Testé avec : rien (voir README). Prévu pour Gradle 8.11.1 + AGP 8.7.3 + JDK 17 ou 21.
+plugins {
+    id 'com.android.application' version '8.7.3'
+}
+
+android {
+    namespace 'fr.smeg.mirror'
+    compileSdk 35
+
+    defaultConfig {
+        applicationId 'fr.smeg.mirror'
+        minSdk 21
+        targetSdk 35
+        versionCode 1
+        versionName '1.0'
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_1_8
+        targetCompatibility JavaVersion.VERSION_1_8
+    }
+
+    // Le banc d'essai PC (test-pc/) n'est pas compilé dans l'APK.
+}

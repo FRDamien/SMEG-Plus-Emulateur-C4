@@ -1,0 +1,262 @@
+package fr.smeg.mirror;
+
+import java.io.BufferedInputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.net.InetAddress;
+import java.net.InetSocketAddress;
+import java.net.ServerSocket;
+import java.net.Socket;
+import java.util.HashMap;
+import java.util.Map;
+import java.util.concurrent.atomic.AtomicInteger;
+
+/**
+ * Serveur HTTP/1.0 minimal fait main. Pas de PIN, pas de HTTPS, pas d'authentification.
+ * Écoute sur 0.0.0.0. Un thread par connexion (32 au plus).
+ *
+ *   /               page HTML (flux MJPEG dans une <img>, repli automatique en mode JPEG)
+ *   /?mode=jpeg     page HTML qui recharge /snapshot.jpg en boucle (JavaScript ES3)
+ *   /?mode=mjpeg    page HTML MJPEG sans repli automatique
+ *   /stream.mjpg    multipart/x-mixed-replace d'images JPEG
+ *   /snapshot.jpg   une image JPEG (?wait=1 : attend une image différente de la précédente envoyée
+ *                   à la même adresse IP, 5 s au plus, pour ne pas renvoyer un écran figé en boucle)
+ *   /input          commande tactile : ?t=tap&x=&y=  ?t=swipe&x=&y=&x2=&y2=&ms=  ?t=back|home|recents
+ *                   (repère de l'image 800x480) ; réponse GIF 1x1, ou texte avec &debug=1
+ *
+ * Aucune dépendance Android : testable sur PC (voir test-pc/).
+ */
+final class HttpServer {
+    static final String BOUNDARY = "smegframe";
+    private static final int MAX_CONN = 32;
+
+    private final FrameSource src;
+    private final ServerSocket ss;
+    private final AtomicInteger conns = new AtomicInteger();
+    private final Map<String, Long> lastSentByIp = new HashMap<String, Long>();
+    private volatile boolean running = true;
+
+    HttpServer(FrameSource src, int port) throws IOException {
+        this.src = src;
+        ss = new ServerSocket();
+        ss.setReuseAddress(true);
+        ss.bind(new InetSocketAddress(InetAddress.getByName("0.0.0.0"), port), 16);
+    }
+
+    void start() {
+        Thread t = new Thread(new Runnable() { public void run() { acceptLoop(); } }, "http-accept");
+        t.setDaemon(true);
+        t.start();
+    }
+
+    void close() {
+        running = false;
+        try { ss.close(); } catch (IOException ignored) {}
+    }
+
+    private void acceptLoop() {
+        while (running) {
+            final Socket c;
+            try { c = ss.accept(); } catch (IOException e) { if (running) continue; else return; }
+            if (conns.incrementAndGet() > MAX_CONN) {
+                conns.decrementAndGet();
+                closeQuietly(c);
+                continue;
+            }
+            Thread t = new Thread(new Runnable() {
+                public void run() {
+                    try { handle(c); } catch (Exception ignored) {
+                    } finally { conns.decrementAndGet(); closeQuietly(c); }
+                }
+            }, "http-client");
+            t.setDaemon(true);
+            t.start();
+        }
+    }
+
+    private static void closeQuietly(Socket c) { try { c.close(); } catch (IOException ignored) {} }
+
+    // ------------------------------------------------------------------ requête
+
+    private void handle(Socket c) throws IOException {
+        c.setSoTimeout(15000);
+        c.setTcpNoDelay(true);
+        InputStream in = new BufferedInputStream(c.getInputStream());
+        String line = readLine(in);
+        if (line == null) return;
+        String h;   // en-têtes ignorés
+        int n = 0;
+        while ((h = readLine(in)) != null && h.length() > 0 && ++n < 100) { }
+
+        String[] parts = line.split(" ");
+        OutputStream out = c.getOutputStream();
+        if (parts.length < 2) { simple(out, 400, "text/plain", "Bad Request"); return; }
+        boolean head = "HEAD".equals(parts[0]);
+        if (!head && !"GET".equals(parts[0])) { simple(out, 405, "text/plain", "Method Not Allowed"); return; }
+        String target = parts[1];
+        String path = target, query = "";
+        int q = target.indexOf('?');
+        if (q >= 0) { path = target.substring(0, q); query = target.substring(q + 1); }
+        Map<String, String> params = parseQuery(query);
+        String ip = c.getInetAddress() == null ? "?" : c.getInetAddress().getHostAddress();
+
+        if ("/".equals(path) || "/index.html".equals(path)) {
+            String mode = params.get("mode");
+            if (mode == null) mode = src.pageJpeg() ? "jpeg" : "auto";
+            byte[] page = Page.html(mode, src.fps(), src.showButtons()).getBytes("UTF-8");
+            send(out, 200, "text/html; charset=utf-8", head ? null : page, page.length);
+        } else if ("/stream.mjpg".equals(path)) {
+            if (head) { send(out, 200, "multipart/x-mixed-replace; boundary=" + BOUNDARY, null, -1); return; }
+            stream(c, out);
+        } else if ("/snapshot.jpg".equals(path)) {
+            snapshot(out, ip, "1".equals(params.get("wait")), head);
+        } else if ("/input".equals(path)) {
+            String r = src.input(params.get("t") == null ? "" : params.get("t"),
+                    num(params, "x"), num(params, "y"), num(params, "x2"), num(params, "y2"), num(params, "ms"));
+            // Réponse : GIF 1x1 (la page envoie par new Image().src) ; ?debug=1 : compte rendu texte.
+            if ("1".equals(params.get("debug"))) simple(out, 200, "text/plain", r);
+            else send(out, 200, "image/gif", head ? null : GIF_1X1, GIF_1X1.length);
+        } else {
+            simple(out, 404, "text/plain", "Not Found");
+        }
+    }
+
+    private void snapshot(OutputStream out, String ip, boolean waitNew, boolean head) throws IOException {
+        src.snapshotDemand();
+        long cur = src.currentFrameNo();
+        Long prev;
+        synchronized (lastSentByIp) { prev = lastSentByIp.get(ip); }
+        FrameSource.Frame f;
+        if (waitNew && prev != null && prev >= cur) {
+            f = waitWithDemand(prev, 5000);          // écran inchangé : on attend un changement
+        } else if (cur == 0 || src.hasPending()) {
+            f = waitWithDemand(cur, 1500);           // une image plus récente est en cours d'encodage
+        } else {
+            f = src.waitFrame(-1, 0);                // la dernière image est à jour
+        }
+        if (f == null) { simple(out, 503, "text/plain", "Pas encore d'image"); return; }
+        synchronized (lastSentByIp) {
+            if (lastSentByIp.size() > 64) lastSentByIp.clear();
+            lastSentByIp.put(ip, f.no);
+        }
+        send(out, 200, "image/jpeg", head ? null : f.jpeg, f.jpeg.length);
+    }
+
+    /** waitFrame en maintenant la demande active (sinon l'encodeur s'endort au bout de 3 s). */
+    private FrameSource.Frame waitWithDemand(long after, long timeoutMs) {
+        long end = System.currentTimeMillis() + timeoutMs;
+        FrameSource.Frame f = null;
+        while (running) {
+            long left = end - System.currentTimeMillis();
+            if (left <= 0) break;
+            f = src.waitFrame(after, Math.min(left, 1000));
+            if (f != null && f.no > after) return f;
+            src.snapshotDemand();
+        }
+        return f != null ? f : src.waitFrame(-1, 0);
+    }
+
+    /**
+     * Flux MJPEG. La frontière est écrite APRÈS chaque image : certains navigateurs n'affichent une
+     * partie qu'une fois la frontière suivante reçue ; une image figée est renvoyée une fois après 250 ms, puis
+     * toutes les 10 s (maintien de la connexion). Un client lent ne ralentit que lui-même : il reçoit
+     * toujours la dernière image disponible.
+     */
+    private void stream(Socket c, OutputStream out) throws IOException {
+        c.setSoTimeout(0);
+        String hdr = "HTTP/1.0 200 OK\r\n"
+                + "Content-Type: multipart/x-mixed-replace; boundary=" + BOUNDARY + "\r\n"
+                + "Cache-Control: no-cache, no-store, must-revalidate\r\n"
+                + "Pragma: no-cache\r\nExpires: 0\r\nConnection: close\r\n\r\n"
+                + "--" + BOUNDARY + "\r\n";
+        out.write(hdr.getBytes("ISO-8859-1"));
+        out.flush();
+        src.clientEnter();
+        try {
+            long last = -1;
+            boolean dup = true;
+            while (running) {
+                // Chromium (et probablement d'autres) n'affiche une partie qu'à l'arrivée de la
+                // suivante : si l'écran ne bouge plus, la même image est renvoyée une fois après 250 ms.
+                FrameSource.Frame f = src.waitFrame(last, dup ? 10000 : 250);
+                if (f == null) {
+                    if (!running) break;
+                    continue;                         // pas encore d'image
+                }
+                dup = (f.no == last);                 // renvoi (poussée ou maintien de connexion)
+                last = f.no;
+                String ph = "Content-Type: image/jpeg\r\nContent-Length: " + f.jpeg.length + "\r\n\r\n";
+                out.write(ph.getBytes("ISO-8859-1"));
+                out.write(f.jpeg);
+                out.write(("\r\n--" + BOUNDARY + "\r\n").getBytes("ISO-8859-1"));
+                out.flush();
+            }
+        } finally {
+            src.clientLeave();
+        }
+    }
+
+    // ------------------------------------------------------------------ outils
+
+    private static void simple(OutputStream out, int code, String type, String body) throws IOException {
+        byte[] b = body.getBytes("UTF-8");
+        send(out, code, type + "; charset=utf-8", b, b.length);
+    }
+
+    private static void send(OutputStream out, int code, String type, byte[] body, int len) throws IOException {
+        StringBuilder sb = new StringBuilder();
+        sb.append("HTTP/1.0 ").append(code).append(' ').append(reason(code)).append("\r\n");
+        sb.append("Content-Type: ").append(type).append("\r\n");
+        if (len >= 0) sb.append("Content-Length: ").append(len).append("\r\n");
+        sb.append("Cache-Control: no-cache, no-store, must-revalidate\r\nPragma: no-cache\r\nExpires: 0\r\n");
+        sb.append("Connection: close\r\n\r\n");
+        out.write(sb.toString().getBytes("ISO-8859-1"));
+        if (body != null) out.write(body);
+        out.flush();
+    }
+
+    private static String reason(int code) {
+        switch (code) {
+            case 200: return "OK";
+            case 400: return "Bad Request";
+            case 404: return "Not Found";
+            case 405: return "Method Not Allowed";
+            case 503: return "Service Unavailable";
+            default: return "Status";
+        }
+    }
+
+    /** Lit une ligne terminée par LF (CR retiré), 4 Ko au plus. null en fin de flux. */
+    private static String readLine(InputStream in) throws IOException {
+        StringBuilder sb = new StringBuilder();
+        int b;
+        while ((b = in.read()) != -1) {
+            if (b == '\n') break;
+            if (b != '\r' && sb.length() < 4096) sb.append((char) b);
+        }
+        if (b == -1 && sb.length() == 0) return null;
+        return sb.toString();
+    }
+
+    /** GIF transparent 1x1 (43 octets). */
+    static final byte[] GIF_1X1 = {
+        'G', 'I', 'F', '8', '9', 'a', 1, 0, 1, 0, (byte) 0x80, 0, 0, 0, 0, 0, (byte) 0xff, (byte) 0xff, (byte) 0xff,
+        '!', (byte) 0xf9, 4, 1, 0, 0, 0, 0, ',', 0, 0, 0, 0, 1, 0, 1, 0, 0, 2, 2, 'D', 1, 0, ';'
+    };
+
+    private static int num(Map<String, String> m, String k) {
+        try { return (int) Math.round(Double.parseDouble(m.get(k))); } catch (Exception e) { return 0; }
+    }
+
+    private static Map<String, String> parseQuery(String q) {
+        Map<String, String> m = new HashMap<String, String>();
+        for (String kv : q.split("&")) {
+            if (kv.length() == 0) continue;
+            int e = kv.indexOf('=');
+            if (e < 0) m.put(kv, "");
+            else m.put(kv.substring(0, e), kv.substring(e + 1));
+        }
+        return m;
+    }
+}

@@ -1,0 +1,22 @@
+# Exemple de workflow GitHub Actions (à copier dans .github/workflows/ À LA RACINE du dépôt).
+# Compile l'APK avec build_sdk.sh (sans Gradle) sur un runner Ubuntu, qui a déjà Java et le SDK Android.
+# Attention : la clé de débogage est régénérée à chaque build -> désinstaller l'appli avant
+# d'installer un APK venant d'un autre build (signature différente).
+name: SmegMirror APK
+on:
+  workflow_dispatch:
+  push:
+    paths: ['android/SmegMirror/**']
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '17' }
+      - name: Plateforme android-35 et build-tools
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0" > /dev/null
+      - name: Compilation
+        run: BUILD_TOOLS=35.0.0 PLATFORM=android-35 bash android/SmegMirror/build_sdk.sh
+      - uses: actions/upload-artifact@v4
+        with: { name: SmegMirror-apk, path: android/SmegMirror/app-debug.apk }

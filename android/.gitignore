@@ -1,0 +1,9 @@
+# Émulateur Android de test (plusieurs Go) et clone de référence
+_avd/
+_ref/
+
+# Binaires et clé locale (non publiés)
+SmegMirror/app-debug.apk
+SmegMirror/app-debug.apk.idsig
+SmegMirror/debug.keystore
+SmegMirror/build/
