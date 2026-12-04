@@ -257,7 +257,8 @@ Note 13 5G), le lanceur de UserService plante dans `LoadedApk.makeApplicationInn
    L'autorisation reste valable après une réinstallation, tant que l'APK est signé avec la même
    clé (`debug.keystore`).
 4. Choisir **« Waze 800x480 (Shizuku, écran virtuel) »**, puis appuyer sur **Démarrer**.
-   L'URL ne change pas : `http://192.168.44.1:8080/`.
+   Pas d'adresse à taper : le patch de l'autoradio construit lui-même `http://<adresse du téléphone>:8080/`
+   à partir de la connexion Bluetooth (repli `http://192.168.44.1:8080/`).
 5. Facultatif : activer le service d'accessibilité de SmegMirror pour le tactile (voir plus haut).
 
 L'état de Shizuku est affiché dans l'appli : non installé, non démarré, non autorisé, ou AUTORISÉ.

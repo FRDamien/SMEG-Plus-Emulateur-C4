@@ -4,7 +4,11 @@
 
 Ce dépôt **ne contient aucun fichier du firmware** (ni paquet de mise à jour, ni binaire, ni décompilation). Il ajoute des scripts, des correctifs et de la documentation à la machine QEMU de [jlfernandes22/SMEG5.43.A.R2](https://github.com/jlfernandes22/SMEG5.43.A.R2) (GPLv2), testée au commit `b3b2bd2`.
 
-Tout fonctionne dans l'émulateur. **Rien n'est envoyé à une vraie voiture.**
+Tout est d'abord validé dans l'émulateur. Les paquets du [tutoriel](docs/TUTORIEL.md) ont ensuite été testés par l'auteur dans sa propre voiture.
+
+## Tutoriel : Waze sur l'écran SMEG+ de A à Z
+
+**[docs/TUTORIEL.md](docs/TUTORIEL.md)** : construire le paquet patché, l'installer, préparer le téléphone (SmegMirror + Shizuku) et afficher Waze en plein écran sur l'autoradio.
 
 ## Résultats en images
 
@@ -50,4 +54,4 @@ Depuis Windows (Git Bash), passez par des scripts plutôt que des commandes en l
 
 - Projet personnel, sans lien avec Stellantis, PSA ou leurs fournisseurs. Les noms de marques appartiennent à leurs propriétaires.
 - Licence : **GPLv2** (fichier [`LICENSE`](LICENSE)), comme la machine QEMU de jlfernandes22 dont ces travaux dérivent ; les patchs `patch_*.py` modifient du code GPLv2.
-- Ne flashez rien sur un véhicule à partir de ces travaux. Les réglages ci-dessus ne concernent que l'image émulée.
+- Flasher un paquet modifié dans une vraie voiture comporte un risque : lisez la section « Risques » du [tutoriel](docs/TUTORIEL.md) et gardez une clé de secours avec le paquet officiel. Les réglages de l'émulateur ci-dessus ne concernent que l'image émulée.
