@@ -1,0 +1,29 @@
+{
+  "name": "Source AUX toujours disponible",
+  "description": "Exemple : force C_HMI_AUDIO_APP_BASE::IsAUXSRCAvailable() à renvoyer 1 (même cible que KRoperUK/smeg-plus-patches).",
+  "firmware": "SMEG 5.43.A.R2 — NAV f_BigQuick @ 0x01000000",
+  "patches": [
+    {
+      "addr": "IsAUXSRCAvailable",
+      "orig": "9421ffa0 7c0802a6",
+      "asm": "li r3, 1 ; blr",
+      "comment": "Remplace le début de la fonction par « return 1 »."
+    }
+  ],
+  "scenarios": [
+    {
+      "name": "Indicateur AUX à 0 (pas de source AUX détectée)",
+      "call": "IsAUXSRCAvailable",
+      "args": ["obj:this:0x60000"],
+      "set": {"this+0x50dfc": "u32:0"},
+      "expect": 1
+    },
+    {
+      "name": "Indicateur AUX à 1",
+      "call": "IsAUXSRCAvailable",
+      "args": ["obj:this:0x60000"],
+      "set": {"this+0x50dfc": "u32:1"},
+      "expect": 1
+    }
+  ]
+}

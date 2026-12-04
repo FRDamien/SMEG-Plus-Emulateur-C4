@@ -29,21 +29,34 @@ sed 's#<manifest #<manifest package="fr.smeg.mirror" android:versionCode="1" and
   src/main/AndroidManifest.xml > build/AndroidManifest.xml
 "$BT/aapt2$EXE" compile --dir src/main/res -o build/res.zip
 "$BT/aapt2$EXE" link -o build/base.apk -I "$JAR" --manifest build/AndroidManifest.xml \
-  --min-sdk-version 21 --target-sdk-version 35 build/res.zip
+  --min-sdk-version 24 --target-sdk-version 35 build/res.zip
 
-# 2) Java -> .class (Java 8, contre android.jar)
-javac -nowarn -Xlint:-options -encoding UTF-8 -source 8 -target 8 -bootclasspath "$JAR" -d build/classes \
-  $(find src/main/java -name '*.java')
+# 2) Bibliothèques Shizuku (AAR de Maven Central, Apache 2.0, dans libs/) : on n'en garde que
+#    classes.jar ; leurs manifestes (permission API_V23, provider, meta-data) sont recopiés à la
+#    main dans src/main/AndroidManifest.xml. Aucune ressource dans ces AAR.
+mkdir -p build/libs
+LIBS=""
+for aar in libs/*.aar; do
+  n=$(basename "$aar" .aar)
+  (cd build/libs && jar -xf "../../$aar" classes.jar && mv classes.jar "$n.jar")
+  LIBS="$LIBS build/libs/$n.jar"
+done
+SEP=":"; [ -n "$EXE" ] && SEP=";"
+CP=$(echo $LIBS | tr ' ' "$SEP")
 
-# 3) .class -> classes.dex
-"$BT/d8$BAT" --release --min-api 21 --lib "$JAR" --output build/dex $(find build/classes -name '*.class')
+# 3) Java -> .class (Java 8, contre android.jar + Shizuku)
+javac -nowarn -Xlint:-options -encoding UTF-8 -source 8 -target 8 -bootclasspath "$JAR" -classpath "$CP" \
+  -d build/classes $(find src/main/java -name '*.java')
 
-# 4) APK non signé : base (manifeste) + classes.dex, sans compression (-0), puis alignement
+# 4) .class + bibliothèques -> classes.dex (les annotations androidx absentes sont sans effet)
+"$BT/d8$BAT" --release --min-api 24 --lib "$JAR" --output build/dex $(find build/classes -name '*.class') $LIBS
+
+# 5) APK non signé : base (manifeste) + classes.dex, sans compression (-0), puis alignement
 cp build/base.apk build/unsigned.apk
 (cd build/dex && jar -u0f ../unsigned.apk classes.dex)
 "$BT/zipalign$EXE" -p -f 4 build/unsigned.apk build/aligned.apk
 
-# 5) Signature (clé de débogage locale, sans valeur ; à conserver pour pouvoir mettre à jour l'appli)
+# 6) Signature (clé de débogage locale, sans valeur ; à conserver pour pouvoir mettre à jour l'appli)
 if [ ! -f debug.keystore ]; then
   keytool -genkeypair -keystore debug.keystore -storepass android -keypass android \
     -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"

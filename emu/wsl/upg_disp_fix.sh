@@ -8,7 +8,7 @@
 cd ~/smeg/repo; S=artifacts/phase3/interactive.serial.sock; DONE=""
 while pgrep -f "bash /mnt/c/SMEG/emu/wsl/upg_(cycle|full|finish|continue|run).sh" >/dev/null; do
   Q=$(pgrep -f "qemu-system-ppc" | head -1)
-  if [ -n "$Q" ] && [ "$Q" != "$DONE" ] && grep -aq "updater GL bridge bound" /tmp/c4_run.log 2>/dev/null; then
+  if [ -n "$Q" ] && [ "$Q" != "$DONE" ] && grep -aq "updater GL bridge bound" $HOME/smeg/repo/artifacts/phase3/interactive.window.log 2>/dev/null; then
     echo "$(date +%T) qemu $Q : pont GL de upgrade.out actif (SMEG_UPGRADE_GL_AUTO) -> pas de contournement"; DONE=$Q
   elif [ -n "$Q" ] && [ "$Q" != "$DONE" ] && [ -S $S ] && [ $(ps -o etimes= -p $Q) -gt 240 ]; then
     if python3 /mnt/c/SMEG/emu/wsl/vxsh.py $S 10 'taskPrioritySet(taskNameToId("tUpgDisp"),250)' 2>/dev/null \

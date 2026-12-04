@@ -1,0 +1,49 @@
+{
+  "name": "Latence Bluetooth audio — moderee",
+  "description": "Capacité 3000→1500 ms, cible 1000→500 ms. Traîne attendue divisée par ~2, risque de coupure faible. File PCM A2DP créée par BTAudioCreateNewBuffer (@018264c8) via BGPCMQ_Create.",
+  "firmware": "SMEG 5.43.A.R2 — NAV f_BigQuick (flux 1) @ 0x01000000",
+  "patches": [
+    {
+      "addr": "0x01826638",
+      "orig": "39200bb8",
+      "asm": "li r9, 1500",
+      "comment": "Capacité de la file PCM Bluetooth en ms (origine 3000)."
+    },
+    {
+      "addr": "0x0182664c",
+      "orig": "380003e8",
+      "asm": "li r0, 500",
+      "comment": "Niveau cible / préremplissage en ms (origine 1000)."
+    }
+  ],
+  "scenarios": [
+    {
+      "name": "Création de la file à 44,1 kHz",
+      "call": "BTAudioCreateNewBuffer",
+      "args": [],
+      "set": {
+        "0x036cd868": "u32:44100"
+      },
+      "stubs": {
+        "OSALSemaCreate": 1,
+        "OSALSemaPend": 1,
+        "OSALSemaPost": 1
+      },
+      "expect": 1
+    },
+    {
+      "name": "Création de la file à 48 kHz",
+      "call": "BTAudioCreateNewBuffer",
+      "args": [],
+      "set": {
+        "0x036cd868": "u32:48000"
+      },
+      "stubs": {
+        "OSALSemaCreate": 1,
+        "OSALSemaPend": 1,
+        "OSALSemaPost": 1
+      },
+      "expect": 1
+    }
+  ]
+}

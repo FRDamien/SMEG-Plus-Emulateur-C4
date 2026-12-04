@@ -17,6 +17,8 @@ import android.widget.Button;
 import android.widget.CheckBox;
 import android.widget.EditText;
 import android.widget.LinearLayout;
+import android.widget.RadioButton;
+import android.widget.RadioGroup;
 import android.widget.ScrollView;
 import android.widget.TextView;
 
@@ -33,7 +35,9 @@ public class MainActivity extends Activity {
     private SharedPreferences sp;
     private EditText port, quality, fps;
     private CheckBox jpegPage, showButtons;
-    private TextView status, ips, touch;
+    private TextView status, ips, touch, shizuku;
+    private RadioButton modeWaze;
+    private static final int REQ_SHIZUKU = 7;
     private final Handler ui = new Handler();
     private final Runnable refresher = new Runnable() {
         public void run() { refresh(); ui.postDelayed(this, 2000); }
@@ -54,6 +58,27 @@ public class MainActivity extends Activity {
         title.setTextSize(18);
         title.setTypeface(Typeface.DEFAULT_BOLD);
         col.addView(title);
+
+        // Mode : écran du téléphone (MediaProjection) ou Waze seul sur un écran virtuel 800x480 (Shizuku).
+        RadioGroup modes = new RadioGroup(this);
+        RadioButton modePhone = new RadioButton(this);
+        modePhone.setText("Écran du téléphone (MediaProjection)");
+        modePhone.setId(View.generateViewId());
+        modeWaze = new RadioButton(this);
+        modeWaze.setText("Waze 800x480 (Shizuku, écran virtuel)");
+        modeWaze.setId(View.generateViewId());
+        modes.addView(modePhone);
+        modes.addView(modeWaze);
+        (sp.getBoolean("mode_waze", false) ? modeWaze : modePhone).setChecked(true);
+        col.addView(modes);
+        shizuku = new TextView(this);
+        col.addView(shizuku);
+        Button perm = new Button(this);
+        perm.setText("Autoriser SmegMirror dans Shizuku");
+        perm.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) { askShizuku(); }
+        });
+        col.addView(perm);
 
         port = field(col, "Port HTTP (1024-65535)", sp.getInt("port", 8080));
         quality = field(col, "Qualité JPEG (10-95)", sp.getInt("quality", 60));
@@ -79,6 +104,7 @@ public class MainActivity extends Activity {
         stop.setOnClickListener(new View.OnClickListener() {
             public void onClick(View v) {
                 stopService(new Intent(MainActivity.this, MirrorService.class));
+                stopService(new Intent(MainActivity.this, WazeService.class));
                 ui.postDelayed(new Runnable() { public void run() { refresh(); } }, 300);
             }
         });
@@ -158,7 +184,7 @@ public class MainActivity extends Activity {
     }
 
     private void startCapture() {
-        if (MirrorService.instance != null) { refresh(); return; }
+        if (MirrorService.instance != null || WazeService.instance != null) { refresh(); return; }
         int p = clampParse(port, 8080, 1024, 65535);
         int q = clampParse(quality, 60, 10, 95);
         int f = clampParse(fps, 10, 1, 30);
@@ -167,7 +193,19 @@ public class MainActivity extends Activity {
         fps.setText(String.valueOf(f));
         sp.edit().putInt("port", p).putInt("quality", q).putInt("fps", f)
                 .putBoolean("jpeg_page", jpegPage.isChecked())
-                .putBoolean("show_buttons", showButtons.isChecked()).apply();
+                .putBoolean("show_buttons", showButtons.isChecked())
+                .putBoolean("mode_waze", modeWaze.isChecked()).apply();
+        if (modeWaze.isChecked()) {
+            // Pas de MediaProjection : le service shell (Shizuku) crée l'écran virtuel et y lance Waze.
+            if (!WazeService.shizukuReady()) {
+                WazeService.lastError = "Shizuku n'est pas démarré, ou SmegMirror n'y est pas autorisé.";
+                refresh();
+                return;
+            }
+            startForegroundService(new Intent(this, WazeService.class));
+            ui.postDelayed(new Runnable() { public void run() { refresh(); } }, 800);
+            return;
+        }
         MediaProjectionManager mpm = (MediaProjectionManager) getSystemService(MEDIA_PROJECTION_SERVICE);
         startActivityForResult(mpm.createScreenCaptureIntent(), REQ_CAPTURE);
     }
@@ -184,19 +222,56 @@ public class MainActivity extends Activity {
         ui.postDelayed(new Runnable() { public void run() { refresh(); } }, 500);
     }
 
+    private void askShizuku() {
+        try {
+            if (!rikka.shizuku.Shizuku.pingBinder()) {
+                WazeService.lastError = "Shizuku n'est pas démarré : ouvrez l'appli Shizuku et démarrez-la (débogage sans fil).";
+            } else if (rikka.shizuku.Shizuku.checkSelfPermission() != PackageManager.PERMISSION_GRANTED) {
+                rikka.shizuku.Shizuku.requestPermission(REQ_SHIZUKU);   // l'utilisateur répond dans Shizuku
+            }
+        } catch (Throwable t) {
+            WazeService.lastError = "Shizuku : " + t;
+        }
+        ui.postDelayed(new Runnable() { public void run() { refresh(); } }, 500);
+    }
+
+    static String shizukuState() {
+        try {
+            if (!rikka.shizuku.Shizuku.pingBinder()) return "Shizuku : NON DÉMARRÉ (ou non installé)";
+            boolean ok = rikka.shizuku.Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED;
+            return "Shizuku : démarré (v" + rikka.shizuku.Shizuku.getVersion() + ", uid "
+                    + rikka.shizuku.Shizuku.getUid() + "), SmegMirror " + (ok ? "AUTORISÉ" : "NON AUTORISÉ");
+        } catch (Throwable t) { return "Shizuku : indisponible (" + t.getMessage() + ")"; }
+    }
+
     private void refresh() {
+        shizuku.setText(shizukuState());
+        WazeService w = WazeService.instance;
+        if (w != null) {
+            status.setText("EN MARCHE sur le port " + w.port() + "\n" + w.status());
+            ips.setText(listIps(w.port()));
+            refreshTouch();
+            return;
+        }
         MirrorService s = MirrorService.instance;
         String err = MirrorService.lastError;
         int p = s != null ? s.port : clampParse(port, 8080, 1024, 65535);
         if (s != null) status.setText("EN MARCHE sur le port " + p + "\n" + s.status());
-        else status.setText("ARRÊTÉ" + (err != null ? "\nErreur : " + err : ""));
+        else {
+            if (err == null) err = WazeService.lastError;
+            status.setText("ARRÊTÉ" + (err != null ? "\nErreur : " + err : ""));
+        }
+        refreshTouch();
+        ips.setText(listIps(p));
+    }
+
+    private void refreshTouch() {
         boolean on = TouchService.instance != null;
         boolean checked = TouchService.isEnabledInSettings(this);
         touch.setText("Contrôle tactile : " + (on ? "ACTIF" : checked ? "coché mais pas encore connecté" : "INACTIF")
                 + (on ? "" : "\n  Réglages > Accessibilité > SmegMirror : contrôle tactile."
                         + "\n  Option grisée (Android 13+, Xiaomi) : Infos de l'appli > menu ⋮ >"
                         + " Autoriser les paramètres restreints, puis recommencer."));
-        ips.setText(listIps(p));
     }
 
     /** Toutes les interfaces actives (IPv4), avec l'URL à ouvrir. */

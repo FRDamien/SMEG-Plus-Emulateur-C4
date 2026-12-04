@@ -71,17 +71,55 @@ public class TouchService extends AccessibilityService {
         return true;
     }
 
-    /** dispatchGesture existe depuis Android 7.0 (API 24). */
-    private boolean stroke(final Path p, final int ms) {
+    /** Geste sur un écran donné (écran virtuel du mode Waze) : setDisplayId exige Android 11 (API 30). */
+    boolean tapOn(int displayId, float x, float y) {
+        Path p = new Path();
+        p.moveTo(x, y);
+        return stroke(p, 60, displayId);
+    }
+
+    boolean swipeOn(int displayId, float x, float y, float x2, float y2, int ms) {
+        Path p = new Path();
+        p.moveTo(x, y);
+        p.lineTo(x2, y2);
+        return stroke(p, ms, displayId);
+    }
+
+    private boolean stroke(Path p, int ms) { return stroke(p, ms, -1); }
+
+    /** Dernier compte rendu asynchrone (terminé / annulé), pour l'état et les tests. */
+    static volatile String lastGesture = "aucun";
+
+    /** dispatchGesture existe depuis Android 7.0 (API 24). Renvoie la réponse de dispatchGesture. */
+    private boolean stroke(final Path p, final int ms, final int displayId) {
         if (Build.VERSION.SDK_INT < 24) return false;
+        if (displayId > 0 && Build.VERSION.SDK_INT < 30) return false;
+        final boolean[] ok = {false};
+        final java.util.concurrent.CountDownLatch done = new java.util.concurrent.CountDownLatch(1);
         main.post(new Runnable() {
             public void run() {
-                GestureDescription g = new GestureDescription.Builder()
-                        .addStroke(new GestureDescription.StrokeDescription(p, 0, Math.max(1, ms)))
-                        .build();
-                if (!dispatchGesture(g, null, null)) Log.w(MirrorService.TAG, "geste refusé");
+                try {
+                    GestureDescription.Builder b = new GestureDescription.Builder()
+                            .addStroke(new GestureDescription.StrokeDescription(p, 0, Math.max(1, ms)));
+                    if (displayId > 0) b.setDisplayId(displayId);
+                    ok[0] = dispatchGesture(b.build(), new GestureResultCallback() {
+                        @Override public void onCompleted(GestureDescription g) {
+                            lastGesture = "terminé (écran " + displayId + ")";
+                        }
+                        @Override public void onCancelled(GestureDescription g) {
+                            lastGesture = "annulé (écran " + displayId + ")";
+                            Log.w(MirrorService.TAG, "geste annulé, écran " + displayId);
+                        }
+                    }, null);
+                    if (!ok[0]) Log.w(MirrorService.TAG, "geste refusé, écran " + displayId);
+                } catch (Exception e) {
+                    Log.w(MirrorService.TAG, "geste impossible : " + e);
+                } finally {
+                    done.countDown();
+                }
             }
         });
-        return true;
+        try { done.await(500, java.util.concurrent.TimeUnit.MILLISECONDS); } catch (InterruptedException ignored) {}
+        return ok[0];
     }
 }

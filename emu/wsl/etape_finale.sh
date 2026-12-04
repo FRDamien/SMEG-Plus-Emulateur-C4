@@ -5,4 +5,4 @@ for p in $(pgrep -f "emu/wsl/(upg_full|upg_run|upg_confirm|upg_shots|upg_disp_fi
 pkill -f "c4_panel.py|launch_c4.sh|launch_vehicle.sh"; pkill -f qemu-system-ppc; sleep 3
 cp $R/artifacts/c4/nand-c4.pristine.raw $R/artifacts/c4/nand-c4.raw
 : > /tmp/upg_disp_fix.log
-exec bash /mnt/c/SMEG/emu/wsl/upg_full.sh /mnt/c/SMEG/repack/out/SMEG_PLUS_UPG_C4_bt_egg_comodo_fr.zip 5,9,4
+exec bash /mnt/c/SMEG/emu/wsl/upg_full.sh ${1:-/mnt/c/SMEG/repack/out/SMEG_PLUS_UPG_C4_final.zip} 5,9,4

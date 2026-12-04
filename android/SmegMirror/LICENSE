@@ -33,3 +33,15 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+------------------------------------------------------------------------------------------
+Composants tiers (textes complets dans licenses/)
+
+- Shizuku API 13.1.5 (dev.rikka.shizuku : api, provider, aidl, shared), licence MIT,
+  Copyright (c) 2021 RikkaW. Bibliothèques incluses telles quelles dans l'APK (libs/*.aar).
+  licenses/shizuku-api-LICENSE.txt
+- scrcpy, licence Apache 2.0, Copyright (C) 2018 Genymobile, (C) 2018-2026 Romain Vimont.
+  https://github.com/Genymobile/scrcpy.
+  Code adapté (non copié tel quel) dans ShellEnv.java (FakeContext, Workarounds), VdEngine.java
+  (drapeaux de NewDisplayCapture, injection d'entrées) et VdStarter.java (appel de fournisseur de
+  contenu). licenses/scrcpy-LICENSE.txt

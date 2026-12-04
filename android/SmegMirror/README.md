@@ -1,7 +1,9 @@
 # SmegMirror : l'écran du téléphone sur l'autoradio SMEG+
 
-SmegMirror est une petite appli Android (APK de 54 Ko, sans dépendance). Elle capture l'écran du
-téléphone et le sert en HTTP sur le réseau local, en **MJPEG**, avec un repli en JPEG simple.
+SmegMirror est une petite appli Android (APK d'environ 140 Ko). Sa seule dépendance est Shizuku
+API, utilisée par le mode Waze. Elle capture l'écran du téléphone, ou en mode « Waze 800x480 » un
+écran virtuel où tourne Waze. Elle le sert en HTTP sur le réseau local, en **MJPEG**, avec un
+repli en JPEG simple.
 
 Le but est d'afficher l'écran du téléphone sur l'autoradio SMEG+ de la C4 Picasso. Le patch
 « faux mirror screen » ouvre déjà le navigateur QtWebKit plein écran (800x480) sur une URL fixe
@@ -192,6 +194,84 @@ les autres. Pour gagner en fluidité, baissez la qualité (40) plutôt que la ca
 l'écran. En partage Bluetooth, seul l'autoradio est connecté. **Arrêtez le service** quand vous
 êtes sur un Wi-Fi public.
 
+## Mode « Waze 800x480 » (Shizuku, écran virtuel)
+
+Dans ce mode, l'appli ne capture pas l'écran du téléphone et n'utilise pas MediaProjection. Elle
+crée un **écran virtuel** de 800x526 à 160 dpi, y lance Waze en plein écran, puis sert les
+**480 lignes du haut** sur la même URL (port 8080, mêmes routes). L'écran du téléphone reste libre.
+
+Créer un écran virtuel « de confiance » et y lancer une autre appli demande les droits du shell
+(uid 2000). Ces droits viennent de **Shizuku**.
+
+### Architecture
+
+```
+Appli SmegMirror (uid de l'appli)                Processus shell (uid 2000, lancé par Shizuku)
+  MainActivity : choix du mode, bouton Shizuku     VdStarter (app_process, comme scrcpy)
+  WazeService (premier plan, verrou de veille)       -> VdService (Binder fait main)
+    HttpServer :8080  <- VdFrameSource  <-binder--      -> VdEngine : DisplayManager caché,
+    /input -> TouchService.setDisplayId (a11y)             VirtualDisplay 800x526, ImageReader,
+           -> repli : injection shell                      « am start --display N --windowingMode 1 »,
+  VdProvider (fr.smeg.mirror.vd) <--- binder remis ---     rognage 480 lignes, JPEG, injection
+```
+
+1. Au Démarrer, WazeService lance le serveur HTTP. Il appelle ensuite `Shizuku.newProcess`
+   (méthode privée, appelée par réflexion) avec
+   `sh -c "CLASSPATH=<apk> exec app_process / fr.smeg.mirror.VdStarter"`.
+2. VdStarter crée VdService et remet son binder à l'appli par le ContentProvider `VdProvider`.
+   VdProvider n'accepte que l'uid 2000 ou 0.
+3. VdEngine crée l'écran virtuel avec les mêmes options que scrcpy : PUBLIC, PRESENTATION,
+   OWN_CONTENT_ONLY, SUPPORTS_TOUCH, ROTATES_WITH_CONTENT, TRUSTED, OWN_DISPLAY_GROUP,
+   ALWAYS_UNLOCKED, TOUCH_FEEDBACK_DISABLED, puis OWN_FOCUS et DEVICE_DISPLAY_GROUP. Il ne
+   dessine aucune décoration système.
+4. VdEngine lance ensuite `am start --display N --windowingMode 1 -n com.waze/.FreeMapAppActivity`.
+5. Les images ne sont encodées que si un client HTTP les demande.
+6. À l'arrêt, l'écran virtuel est libéré et Waze revient sur l'écran du téléphone. Le processus
+   shell se termine par la transaction « destroy ». Il se termine aussi tout seul si l'appli meurt
+   (linkToDeath).
+
+**Pourquoi pas `Shizuku.bindUserService`** : avec Shizuku 13.6 sous HyperOS / Android 15 (Redmi
+Note 13 5G), le lanceur de UserService plante dans `LoadedApk.makeApplicationInner`
+(NullPointerException). C'est pour cela que l'appli lance directement un processus
+`app_process`, comme scrcpy.
+
+**Tactile sur l'écran virtuel** :
+- **Appui et glissé** passent par le service d'accessibilité avec `GestureDescription.Builder.setDisplayId`
+  (Android 11 et plus). Les coordonnées de l'image 800x480 sont directement celles de l'écran
+  virtuel. Si l'accessibilité n'est pas active, l'appli se rabat sur l'injection par le shell
+  (`InputManager.injectInputEvent` avec `setDisplayId`). Ce repli peut être refusé par certains
+  Xiaomi.
+- **Retour** passe par l'injection d'une touche dans le shell.
+- **Accueil et Récents** sont ignorés : il n'y a pas de lanceur sur l'écran virtuel.
+
+**Écran du téléphone éteint** : le service tient un verrou de veille partiel. Le rendu continue
+écran éteint (voir le tableau plus bas).
+
+### Procédure Shizuku (à faire par l'utilisateur)
+
+1. Installer **Shizuku** (Play Store ou GitHub RikkaApps/Shizuku).
+2. **Après chaque redémarrage du téléphone**, démarrer Shizuku par le **débogage sans fil** :
+   Options pour les développeurs > Débogage sans fil activé, puis dans Shizuku « Démarrer » (le
+   premier jumelage se fait par code). Shizuku s'arrête à chaque redémarrage.
+3. Dans SmegMirror, appuyer sur **« Autoriser SmegMirror dans Shizuku »** et accepter.
+   L'autorisation reste valable après une réinstallation, tant que l'APK est signé avec la même
+   clé (`debug.keystore`).
+4. Choisir **« Waze 800x480 (Shizuku, écran virtuel) »**, puis appuyer sur **Démarrer**.
+   L'URL ne change pas : `http://192.168.44.1:8080/`.
+5. Facultatif : activer le service d'accessibilité de SmegMirror pour le tactile (voir plus haut).
+
+L'état de Shizuku est affiché dans l'appli : non installé, non démarré, non autorisé, ou AUTORISÉ.
+
+### Points d'essai (développement)
+
+- `TestReceiver` est protégé par la permission DUMP, donc seul `adb shell` peut l'appeler :
+  - `am broadcast -a fr.smeg.mirror.TEST_WAZE --ez on true|false -n fr.smeg.mirror/.TestReceiver`
+    démarre ou arrête le mode Waze, exactement comme les boutons ;
+  - `TEST_GESTURE` envoie un geste d'accessibilité.
+- `VdMain` est un banc sans Shizuku :
+  `adb shell CLASSPATH=<apk> app_process / fr.smeg.mirror.VdMain 8081 com.waze/.FreeMapAppActivity 600`
+  lance un écran virtuel et un serveur HTTP sur le port 8081, dans le processus shell.
+
 ## Ce qui a été vérifié
 
 | Point | État |
@@ -214,6 +294,13 @@ l'écran. En partage Bluetooth, seul l'autoradio est connecté. **Arrêtez le se
 | Tactile : page dans Edge sans interface piloté par CDP, en modes auto/MJPEG et JPEG. Vérifié : appui (1 envoi), glissé de 600 ms (durée réelle transmise), bande noire, bouton Retour, aucun double envoi, repli `onclick` seul, conversion quand l'image est affichée à 754x452 | ✅ testé sur PC |
 | Tactile sur un **vrai téléphone** : activation, `dispatchGesture`, Retour/Accueil/Récents, rotation | ❌ non testé (consigne : ne pas activer le service soi-même, y compris dans l'émulateur) |
 | Tactile depuis le **QtWebKit de l'autoradio** : quels événements (mousedown/mouseup/click) l'écran résistif envoie, affichage des glyphes ◁ ○ ▭ | ❌ non testé |
+| **Mode Waze** : compilation avec Shizuku API 13.1.5 (minSdk 24) | ✅ compilé |
+| Mode Waze, banc `VdMain` (shell adb, sans Shizuku) sur le **vrai téléphone** (Redmi Note 13 5G, Android 15 HyperOS) : écran virtuel créé, Réglages puis Waze rendus en 800x480 ; glissé et appui par accessibilité sur l'écran virtuel (carte déplacée, menu ouvert) ; Retour par injection shell ; écran principal non touché | ✅ testé |
+| Mode Waze par **Shizuku** sur le vrai téléphone (démarré par `TEST_WAZE`) : service shell remis à l'appli, Waze sur l'écran virtuel ; `:8080` sert la page, `/snapshot.jpg` et `/stream.mjpg` (environ 10 images/s) ; `/input` tap (accessibilité), back (injection), home ignoré | ✅ testé |
+| Arrêt du mode Waze : plus de processus `app_process`, écran virtuel libéré, Waze revenu en plein écran sur le téléphone, port fermé. Réinstallation de l'appli pendant le mode : nettoyage identique | ✅ testé |
+| Écran du téléphone **éteint** (veille) : environ 10 images/s à 5 s et à 28 s, l'appui marche toujours | ✅ testé (courte durée) ; ❌ veille longue non testée |
+| Bouton Démarrer en mode Waze touché à la main (le broadcast lance le même service) ; mode écran du téléphone après ces changements | ❌ non testé |
+| Mode Waze dans la voiture (QtWebKit) ; autres versions d'Android que 15 | ❌ non testé |
 
 Remarque : dans l'émulateur, pendant la capture, l'écran de SmegMirror apparaissait noir, y compris
 sur `adb screencap`. Le défaut vient donc de l'affichage de l'émulateur, pas de l'appli : les
@@ -238,6 +325,16 @@ SmegMirror/
     FrameSource.java          interface entre le service et le serveur
     TouchService.java         service d'accessibilité : gestes et touches globales
     Coords.java               conversion image 800x480 -> écran réel (sans dépendance Android)
+    WazeService.java          mode Waze : service au premier plan, HTTP, tactile vers l'écran virtuel
+    VdStarter.java            point d'entrée shell (app_process) lancé par Shizuku
+    VdProvider.java           reçoit le binder du service shell (uid 2000/0 seulement)
+    VdService.java, VdClient.java   protocole Binder fait main appli <-> shell
+    VdEngine.java             écran virtuel, lancement de Waze, rognage, JPEG, injection (shell)
+    VdFrameSource.java        FrameSource alimentée par le service shell
+    ShellEnv.java             contexte « com.android.shell » (adapté de scrcpy)
+    VdMain.java, TestReceiver.java   bancs d'essai par adb
+  libs/                       Shizuku API 13.1.5 (AAR, MIT)
+  licenses/                   licences scrcpy (Apache 2.0) et Shizuku API (MIT)
   src/main/res/xml/touch_config.xml, res/values/strings.xml   configuration et description du service
   test-pc/                    banc d'essai PC du serveur (mire factice) + CoordsTest
 ```

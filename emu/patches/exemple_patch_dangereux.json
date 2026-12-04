@@ -1,0 +1,40 @@
+{
+  "name": "Contre-exemple : patch dangereux",
+  "description": "Montre les garde-fous : #0 vise de mauvais octets d'origine, #1 casse la pile (saute le prologue sans restaurer).",
+  "patches": [
+    {
+      "addr": "0x02247874",
+      "orig": "deadbeef",
+      "asm": "nop",
+      "comment": "Octets d'origine faux : simule un patch prévu pour une autre version du firmware."
+    },
+    {
+      "addr": "0x02247888",
+      "orig": "2f800000 419e0304",
+      "asm": "li r3, 1 ; blr",
+      "comment": "Retour au milieu de la fonction après le prologue : r1, r29 et r31 ne sont pas restaurés."
+    }
+  ],
+  "scenarios": [
+    {
+      "name": "Appel direct",
+      "call": "IsAUXSRCAvailable",
+      "args": [
+        "obj:this:0x60000"
+      ],
+      "expect": 1
+    },
+    {
+      "name": "Appelé depuis une autre fonction de l'application",
+      "description": "Le vrai danger : l'appelant retrouve une pile corrompue.",
+      "call": "IsSourceActive",
+      "args": [
+        "obj:this:0x60000",
+        "3",
+        "buf:4",
+        "0"
+      ],
+      "automap": true
+    }
+  ]
+}
