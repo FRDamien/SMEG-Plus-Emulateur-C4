@@ -2,6 +2,25 @@
 
 Toutes les images sont des **captures de l'émulateur** (QEMU, firmware SMEG+ 5.43.A.R2, profil Citroën C4 Picasso II). Il n'y a aucune photo de voiture. Le firmware n'est pas fourni : chacun utilise son propre paquet de mise à jour.
 
+
+## ✅ Test en voiture réelle (C4 Picasso II, 2026-12-04)
+
+Les paquets `SMEG_PLUS_UPG_C4_final` (2026-12-02) puis `SMEG_PLUS_UPG_C4_mirror` (2026-12-03) ont été installés
+sur l'autoradio de la voiture par son propriétaire. Résultats rapportés :
+
+| Point | Résultat voiture |
+|---|---|
+| Installation des deux paquets réduits (155 Mo) | ✅ OK, pas de boucle de mise à jour |
+| Latence audio Bluetooth (file 3000→1500 ms, cible 1000→500 ms) | ✅ retard réduit, aucune coupure |
+| Faux mirror : appui long Internet → `http://www.google.fr` (partage de connexion BT, à l'arrêt) | ✅ Google s'affiche |
+| Comodo → page suivante | ✅ OK |
+| Appui court Internet, appui long Réglages (non-régression) | ✅ OK |
+| Logos radio FR ajoutés (Océane, Hit West, Oüi FM…) sur la FM réelle | ✅ OK |
+| Réglages → « Aide interactive », guidage vocal FR | à confirmer |
+
+Suite : profil Bluetooth plus agressif (800/250 ms) en validation dans l'émulateur ; appli Android légère
+(flux MJPEG de l'écran du téléphone) pour remplacer Google par un vrai « mirror ».
+
 ## Mise à jour native : l'écran bleu (2026-12-02)
 
 ![Écran de mise à jour](captures/maj_ecran_bleu.png)
