@@ -7,7 +7,10 @@
 
 Principe (le plus conservateur possible) :
   - on part du binaire inflaté du flux 1 (f_BigQuick.bin.dec), on applique les octets du patch ;
-  - on recompresse le flux 1 en zlib, on GARDE le flux 2 (module Internet) tel quel ;
+  - on recompresse le flux 1 en zlib ; le flux 2 (module Internet, base 0x04c00000) est GARDÉ
+    octet pour octet, sauf si un patch vise une adresse >= 0x04c00000 : il est alors patché dans
+    f_BigQuick_2.bin.dec et recompressé (mot d'en-tête 13 = taille comprimée + 3, comme le mot 5
+    du flux 1 ; mot 14 = somme des mots 9..13) ;
   - on met à jour uniquement les champs d'en-tête qui décrivent les flux (taille comprimée, offset
     du flux 2) ; les autres mots d'en-tête restent identiques à l'origine ;
   - on recalcule toute la cascade de CRC externe : f_BigQuick.bin.inf, smeg.inf (BIGQUICK_CRC32),
@@ -33,6 +36,7 @@ ROOT = r'C:\SMEG\SMEG_PLUS_UPG'
 ORIG_ZIP = r'C:\SMEG\SMEG_PLUS_UPG.zip'
 PREFIX = 'SMEG_PLUS_UPG/'
 APP_BASE = 0x01000000
+APP2_BASE = 0x04c00000          # module Internet (flux 2), f_BigQuick_2.bin.dec
 BASE = ROOT
 sys.path.insert(0, os.path.join(HERE, '..', 'emu'))
 
@@ -59,8 +63,19 @@ def load_patch_bytes(spec_path):
     _spec, items = patchlab.load_patch(spec_path, fw)
     out = []
     for it in items:
-        out.append((it['addr'] - APP_BASE, it['orig'], it['new']))
+        out.append((it['addr'], it['orig'], it['new']))
     return out
+
+
+def apply_patches(img, base, patches, tag):
+    for addr, orig, new in patches:
+        off = addr - base
+        if off < 0 or off + len(new) > len(img):
+            raise SystemExit('ABANDON : 0x%x hors du %s' % (addr, tag))
+        if orig is not None and bytes(img[off:off + len(orig)]) != orig:
+            raise SystemExit("ABANDON : octets d'origine inattendus à 0x%x (attendu %s, trouvé %s)"
+                             % (addr, orig.hex(), bytes(img[off:off + len(orig)]).hex()))
+        img[off:off + len(new)] = new
 
 
 # ----------------------------------------------------------------- f_BigQuick
@@ -73,17 +88,27 @@ def rebuild_bigquick(patches):
     comp2 = raw[orig_off1 + 1:]                      # flux 2 compressé, octet pour octet
     s2 = zlib.decompress(comp2)                      # pour vérifier qu'il est intact ensuite
 
-    for off, orig, new in patches:
-        if bytes(s1[off:off + len(orig)]) != orig:
-            raise SystemExit('ABANDON : octets d\'origine inattendus à 0x%x (attendu %s, trouvé %s)'
-                             % (APP_BASE + off, orig.hex(), bytes(s1[off:off + len(orig)]).hex()))
-        s1[off:off + len(new)] = new
+    p1 = [p for p in patches if p[0] < APP2_BASE]
+    p2 = [p for p in patches if p[0] >= APP2_BASE]
+    apply_patches(s1, APP_BASE, p1, 'flux 1')
+    if p2:
+        s2_ref = open(os.path.join(BASE, 'NAV/AppBin/f_BigQuick_2.bin.dec'), 'rb').read()
+        if s2_ref != s2:
+            raise SystemExit('ABANDON : f_BigQuick_2.bin.dec ne correspond pas au flux 2 du paquet')
+        s2 = bytearray(s2)
+        apply_patches(s2, APP2_BASE, p2, 'flux 2')
+        s2 = bytes(s2)
+        # 2 octets de fin après le zlib (rôle inconnu, comptés dans le mot 13 ; le flux 1 vit avec 0)
+        comp2 = zlib.compress(s2, 9) + bytes(2)
+        print('   flux 2 patché (%d patchs), recompressé : %d octets' % (len(p2), len(comp2) - 2))
 
     comp1 = zlib.compress(bytes(s1), 9)
     new_off1 = ((0x801 + len(comp1) + 2047) // 2048) * 2048
     # en-tête : seuls les champs décrivant les flux changent
     struct.pack_into('>I', hdr, 0x14, u32(len(comp1) + 3))     # e0[5] = taille comprimée flux 1
     struct.pack_into('>I', hdr, 0x20, u32(new_off1 // 2048 - 1))  # e1[0] = bloc du flux 2
+    if p2:
+        struct.pack_into('>I', hdr, 0x34, u32(len(comp2) - 2 + 3))  # e1[5] (mot 13) = taille comprimée flux 2
     # Sommes de contrôle de l'en-tête vérifiées par SSM_Boot (ssm_boot.out load_MetaHeader @000235b4) :
     #   meta_base      : mot 6  (0x18) = somme des mots 1..5  (taille décompressée, text, data, bss, taille comprimée)
     #   meta_postponed : mot 14 (0x38) = somme des mots 9..13 ; mots 7 et 15 = 0xdeadbeef.
