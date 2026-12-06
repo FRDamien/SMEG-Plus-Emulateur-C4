@@ -118,9 +118,13 @@ final class VdEngine {
             launchResult = exec("am", "start", "--display", String.valueOf(displayId),
                     "--windowingMode", "1", "-n", component);
             Log.i(TAG, "lancement : " + launchResult);
+            launched = component;
         }
         return displayId;
     }
+
+    /** Composant lancé sur l'écran virtuel, fermé (force-stop) à l'arrêt. */
+    private volatile String launched;
 
     String launchResult() { return launchResult; }
 
@@ -130,7 +134,14 @@ final class VdEngine {
             if (pending != null) { pending.close(); pending = null; }
             lock.notifyAll();
         }
-        if (vd != null) { vd.release(); vd = null; }      // l'appli revient sur l'écran principal
+        // Arrêt de SmegMirror = fermeture de l'appli lancée (Waze), AVANT de libérer l'écran virtuel
+        // (sinon elle réapparaît sur l'écran du téléphone). uid shell : FORCE_STOP_PACKAGES accordé.
+        String comp = launched;
+        launched = null;
+        if (comp != null && comp.indexOf('/') > 0) {
+            Log.i(TAG, "fermeture : " + exec("am", "force-stop", comp.substring(0, comp.indexOf('/'))));
+        }
+        if (vd != null) { vd.release(); vd = null; }
         synchronized (lock) {
             if (reader != null) { reader.close(); reader = null; }
         }
