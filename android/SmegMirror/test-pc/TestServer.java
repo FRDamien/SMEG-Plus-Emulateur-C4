@@ -82,7 +82,7 @@ public class TestServer implements FrameSource {
     public String input(String t, int x, int y, int x2, int y2, int ms) {
         int rw = Integer.parseInt(ECRAN.split("x")[0]), rh = Integer.parseInt(ECRAN.split("x")[1]);
         String r;
-        if ("back".equals(t) || "home".equals(t) || "recents".equals(t)) r = "ok " + t;
+        if ("back".equals(t)) r = "ok " + t;
         else if ("tap".equals(t) || "swipe".equals(t)) {
             float[] a = Coords.toScreen(x, y, rw, rh, false);
             if (a == null) r = "ignoré : bande noire";
@@ -95,5 +95,6 @@ public class TestServer implements FrameSource {
         System.out.println("input " + t + " (" + x + "," + y + ") écran " + ECRAN + " : " + r);
         return r;
     }
-    public boolean showButtons() { return Boolean.getBoolean("buttons"); }
+    public boolean showFps() { return Boolean.getBoolean("fps"); }
+    public void log(String msg) { System.out.println("[log] " + msg); }
 }

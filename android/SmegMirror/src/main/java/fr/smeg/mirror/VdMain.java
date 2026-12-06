@@ -22,7 +22,7 @@ public final class VdMain {
         int secs = a.length > 2 ? Integer.parseInt(a[2]) : 600;
 
         final VdClient c = new VdClient(new VdService());
-        Object[] r = c.start(WazeService.VD_W, WazeService.VD_H, WazeService.VD_DPI, WazeService.CROP_H, 60, 10, comp);
+        Object[] r = c.start(WazeService.VD_W, WazeService.VD_H, WazeService.VD_DPI, WazeService.CROP_H, WazeService.QUALITY, 10, comp);
         final int id = (Integer) r[0];
         System.out.println("écran virtuel id=" + id + " ; lancement : " + r[1]);
 

@@ -21,13 +21,16 @@ import rikka.shizuku.Shizuku;
 /**
  * Mode « Waze 800x480 (Shizuku) » : pas de MediaProjection. Un service shell (VdService, dans un
  * processus app_process lancé par Shizuku via VdStarter, binder remis par VdProvider) crée un écran virtuel 800x526 à 160 dpi, y lance Waze en plein écran et renvoie les
- * 480 lignes du haut en JPEG. Ce service-ci (processus de l'appli) les sert en HTTP comme le mode
- * écran du téléphone (même port, mêmes routes) et route le tactile vers l'écran virtuel.
+ * 480 lignes du haut en JPEG. Ce service-ci (processus de l'appli) les sert en HTTP (port 8080)
+ * et route le tactile vers l'écran virtuel.
  */
 public class WazeService extends Service {
     static final String ACTION_STOP = "fr.smeg.mirror.STOP_WAZE";
     static final String COMPONENT = "com.waze/.FreeMapAppActivity";
     static final int VD_W = 800, VD_H = 526, VD_DPI = 160, CROP_H = 480;
+    /** Réglages figés (retour essai voiture 06/12) : port 8080 (URL du patch SMEG), JPEG qualité 50. */
+    static final int PORT = 8080, QUALITY = 50;
+    static final String TAG = "SmegMirror";
 
     static volatile WazeService instance;
     static volatile String lastError;
@@ -84,13 +87,13 @@ public class WazeService extends Service {
     public int onStartCommand(Intent intent, int flags, int startId) {
         if (intent != null && ACTION_STOP.equals(intent.getAction())) { stopSelf(); return START_NOT_STICKY; }
         SharedPreferences sp = getSharedPreferences(MainActivity.PREFS, MODE_PRIVATE);
-        port = sp.getInt("port", 8080);
+        port = PORT;
         startForegroundCompat();
         if (source != null) return START_NOT_STICKY;      // déjà en marche
         lastError = null;
 
         source = new VdFrameSource(sp.getInt("fps", 10), sp.getBoolean("jpeg_page", false),
-                sp.getBoolean("show_buttons", false), new VdFrameSource.InputHandler() {
+                sp.getBoolean("show_fps", false), new VdFrameSource.InputHandler() {
             public String input(String t, int x, int y, int x2, int y2, int ms) { return doInput(t, x, y, x2, y2, ms); }
         });
         try {
@@ -125,14 +128,14 @@ public class WazeService extends Service {
 
     private void startVd(VdClient c) {
         try {
-            int q = getSharedPreferences(MainActivity.PREFS, MODE_PRIVATE).getInt("quality", 60);
+            int q = QUALITY;
             int fps = getSharedPreferences(MainActivity.PREFS, MODE_PRIVATE).getInt("fps", 10);
             Object[] r = c.start(VD_W, VD_H, VD_DPI, CROP_H, q, fps, COMPONENT);
             displayId = (Integer) r[0];
             client = c;
             source.setClient(c);
             state = "écran virtuel " + displayId + " (" + VD_W + "x" + VD_H + ", rogné à " + CROP_H + "), Waze : " + r[1];
-            Log.i(MirrorService.TAG, state);
+            Log.i(WazeService.TAG, state);
         } catch (Exception e) {
             fail("création de l'écran virtuel : " + e.getMessage());
         }
@@ -141,7 +144,7 @@ public class WazeService extends Service {
     private void fail(String msg) {
         lastError = msg;
         state = "erreur";
-        Log.e(MirrorService.TAG, msg);
+        Log.e(WazeService.TAG, msg);
         stopSelf();
     }
 
@@ -169,13 +172,11 @@ public class WazeService extends Service {
                       + c.touch(t, cx, cy, cx2, cy2, Math.max(50, Math.min(3000, ms)));
         } else if ("back".equals(t)) {
             r = "Retour (injection shell) : " + c.key(KeyEvent.KEYCODE_BACK);
-        } else if ("home".equals(t) || "recents".equals(t)) {
-            r = "ignoré : pas d'Accueil / Récents sur l'écran virtuel";
         } else {
             r = "commande inconnue";
         }
         lastInput = t + " (" + x + "," + y + ") : " + r;
-        Log.i(MirrorService.TAG, "input waze " + lastInput);
+        Log.i(WazeService.TAG, "input waze " + lastInput);
         return r;
     }
 
@@ -183,7 +184,8 @@ public class WazeService extends Service {
 
     String status() {
         VdFrameSource s = source;
-        return "Mode Waze 800x480 : " + state + "\n" + (s != null ? s.status() : "")
+        HttpServer h = server;
+        return "Mode Waze 800x480 : " + state + "\n" + (h != null ? h.stats() + "\n" : "") + (s != null ? s.status() : "")
                 + "\nDernière commande tactile : " + lastInput;
     }
 

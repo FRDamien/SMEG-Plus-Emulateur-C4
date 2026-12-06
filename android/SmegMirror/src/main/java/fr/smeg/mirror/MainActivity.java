@@ -5,7 +5,6 @@ import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.graphics.Typeface;
-import android.media.projection.MediaProjectionManager;
 import android.os.Build;
 import android.os.Bundle;
 import android.net.Uri;
@@ -17,8 +16,6 @@ import android.widget.Button;
 import android.widget.CheckBox;
 import android.widget.EditText;
 import android.widget.LinearLayout;
-import android.widget.RadioButton;
-import android.widget.RadioGroup;
 import android.widget.ScrollView;
 import android.widget.TextView;
 
@@ -30,13 +27,11 @@ import java.util.Collections;
 /** Unique écran : réglages, Démarrer / Arrêter, état, adresses IP de toutes les interfaces. */
 public class MainActivity extends Activity {
     static final String PREFS = "smegmirror";
-    private static final int REQ_CAPTURE = 1;
 
     private SharedPreferences sp;
-    private EditText port, quality, fps;
-    private CheckBox jpegPage, showButtons;
+    private EditText fps;
+    private CheckBox jpegPage, showFps;
     private TextView status, ips, touch, shizuku;
-    private RadioButton modeWaze;
     private static final int REQ_SHIZUKU = 7;
     private final Handler ui = new Handler();
     private final Runnable refresher = new Runnable() {
@@ -54,23 +49,11 @@ public class MainActivity extends Activity {
         col.setPadding(pad, dp(40), pad, pad);
 
         TextView title = new TextView(this);
-        title.setText("SmegMirror — écran du téléphone en HTTP (MJPEG)");
+        title.setText("SmegMirror — Waze 800x480 sur l'écran du SMEG");
         title.setTextSize(18);
         title.setTypeface(Typeface.DEFAULT_BOLD);
         col.addView(title);
 
-        // Mode : écran du téléphone (MediaProjection) ou Waze seul sur un écran virtuel 800x480 (Shizuku).
-        RadioGroup modes = new RadioGroup(this);
-        RadioButton modePhone = new RadioButton(this);
-        modePhone.setText("Écran du téléphone (MediaProjection)");
-        modePhone.setId(View.generateViewId());
-        modeWaze = new RadioButton(this);
-        modeWaze.setText("Waze 800x480 (Shizuku, écran virtuel)");
-        modeWaze.setId(View.generateViewId());
-        modes.addView(modePhone);
-        modes.addView(modeWaze);
-        (sp.getBoolean("mode_waze", false) ? modeWaze : modePhone).setChecked(true);
-        col.addView(modes);
         shizuku = new TextView(this);
         col.addView(shizuku);
         Button perm = new Button(this);
@@ -80,17 +63,15 @@ public class MainActivity extends Activity {
         });
         col.addView(perm);
 
-        port = field(col, "Port HTTP (1024-65535)", sp.getInt("port", 8080));
-        quality = field(col, "Qualité JPEG (10-95)", sp.getInt("quality", 60));
         fps = field(col, "Images par seconde max (1-30)", sp.getInt("fps", 10));
         jpegPage = new CheckBox(this);
         jpegPage.setText("Page « / » en mode JPEG (repli si le MJPEG ne s'affiche pas)");
         jpegPage.setChecked(sp.getBoolean("jpeg_page", false));
         col.addView(jpegPage);
-        showButtons = new CheckBox(this);
-        showButtons.setText("Afficher les boutons Retour / Accueil / Récents sur l'écran du SMEG");
-        showButtons.setChecked(sp.getBoolean("show_buttons", false));
-        col.addView(showButtons);
+        showFps = new CheckBox(this);
+        showFps.setText("Afficher les images/s sur l'écran du SMEG (coin haut gauche)");
+        showFps.setChecked(sp.getBoolean("show_fps", false));
+        col.addView(showFps);
 
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
@@ -103,7 +84,6 @@ public class MainActivity extends Activity {
         stop.setText("Arrêter");
         stop.setOnClickListener(new View.OnClickListener() {
             public void onClick(View v) {
-                stopService(new Intent(MainActivity.this, MirrorService.class));
                 stopService(new Intent(MainActivity.this, WazeService.class));
                 ui.postDelayed(new Runnable() { public void run() { refresh(); } }, 300);
             }
@@ -145,10 +125,9 @@ public class MainActivity extends Activity {
 
         TextView help = new TextView(this);
         help.setPadding(0, pad, 0, 0);
-        help.setText("Partage de connexion Bluetooth : interface « bt-pan », en général 192.168.44.1.\n"
-                + "Routes : /  (page, MJPEG + repli auto)   /?mode=jpeg   /stream.mjpg   /snapshot.jpg\n"
-                + "Aucun code PIN, aucun chiffrement : toute personne du même réseau peut voir l'écran.\n"
-                + "Android 14+ : choisir « Partager tout l'écran » (pas une seule appli).");
+        help.setText("Port 8080, JPEG qualité 50 (fixes). Partage de connexion Bluetooth : interface « bt-pan ».\n"
+                + "Routes : /  (page, MJPEG + repli auto)   /?mode=jpeg   /stream.mjpg   /snapshot.jpg   /stats\n"
+                + "Aucun code PIN, aucun chiffrement : toute personne du même réseau peut voir Waze.");
         col.addView(help);
 
         ScrollView sv = new ScrollView(this);
@@ -184,42 +163,20 @@ public class MainActivity extends Activity {
     }
 
     private void startCapture() {
-        if (MirrorService.instance != null || WazeService.instance != null) { refresh(); return; }
-        int p = clampParse(port, 8080, 1024, 65535);
-        int q = clampParse(quality, 60, 10, 95);
+        if (WazeService.instance != null) { refresh(); return; }
         int f = clampParse(fps, 10, 1, 30);
-        port.setText(String.valueOf(p));
-        quality.setText(String.valueOf(q));
         fps.setText(String.valueOf(f));
-        sp.edit().putInt("port", p).putInt("quality", q).putInt("fps", f)
+        sp.edit().putInt("fps", f)
                 .putBoolean("jpeg_page", jpegPage.isChecked())
-                .putBoolean("show_buttons", showButtons.isChecked())
-                .putBoolean("mode_waze", modeWaze.isChecked()).apply();
-        if (modeWaze.isChecked()) {
-            // Pas de MediaProjection : le service shell (Shizuku) crée l'écran virtuel et y lance Waze.
-            if (!WazeService.shizukuReady()) {
-                WazeService.lastError = "Shizuku n'est pas démarré, ou SmegMirror n'y est pas autorisé.";
-                refresh();
-                return;
-            }
-            startForegroundService(new Intent(this, WazeService.class));
-            ui.postDelayed(new Runnable() { public void run() { refresh(); } }, 800);
+                .putBoolean("show_fps", showFps.isChecked()).apply();
+        // Le service shell (Shizuku) crée l'écran virtuel et y lance Waze.
+        if (!WazeService.shizukuReady()) {
+            WazeService.lastError = "Shizuku n'est pas démarré, ou SmegMirror n'y est pas autorisé.";
+            refresh();
             return;
         }
-        MediaProjectionManager mpm = (MediaProjectionManager) getSystemService(MEDIA_PROJECTION_SERVICE);
-        startActivityForResult(mpm.createScreenCaptureIntent(), REQ_CAPTURE);
-    }
-
-    @Override
-    protected void onActivityResult(int req, int res, Intent data) {
-        super.onActivityResult(req, res, data);
-        if (req != REQ_CAPTURE) return;
-        if (res == RESULT_OK && data != null) {
-            MirrorService.start(this, res, data);
-        } else {
-            MirrorService.lastError = "Capture d'écran refusée.";
-        }
-        ui.postDelayed(new Runnable() { public void run() { refresh(); } }, 500);
+        startForegroundService(new Intent(this, WazeService.class));
+        ui.postDelayed(new Runnable() { public void run() { refresh(); } }, 800);
     }
 
     private void askShizuku() {
@@ -253,16 +210,10 @@ public class MainActivity extends Activity {
             refreshTouch();
             return;
         }
-        MirrorService s = MirrorService.instance;
-        String err = MirrorService.lastError;
-        int p = s != null ? s.port : clampParse(port, 8080, 1024, 65535);
-        if (s != null) status.setText("EN MARCHE sur le port " + p + "\n" + s.status());
-        else {
-            if (err == null) err = WazeService.lastError;
-            status.setText("ARRÊTÉ" + (err != null ? "\nErreur : " + err : ""));
-        }
+        String err = WazeService.lastError;
+        status.setText("ARRÊTÉ" + (err != null ? "\nErreur : " + err : ""));
         refreshTouch();
-        ips.setText(listIps(p));
+        ips.setText(listIps(WazeService.PORT));
     }
 
     private void refreshTouch() {

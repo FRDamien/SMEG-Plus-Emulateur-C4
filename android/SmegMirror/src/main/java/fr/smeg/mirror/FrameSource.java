@@ -23,11 +23,13 @@ interface FrameSource {
     Frame waitFrame(long after, long timeoutMs);
     /** Page « / » en mode JPEG (repli) par défaut au lieu de MJPEG. */
     boolean pageJpeg();
-    /** Boutons Retour / Accueil / Récents dans la page (case de l'appli, décochée par défaut). */
-    boolean showButtons();
+    /** Compteur d'images par seconde affiché dans un coin de la page (case de l'appli, décochée par défaut). */
+    boolean showFps();
+    /** Journal (connexions, coupures, commandes tactiles) : logcat sur Android, console sur PC. */
+    void log(String msg);
     int fps();
     /**
-     * Commande tactile /input. t = tap | swipe | back | home | recents ; x, y, x2, y2 dans le
+     * Commande tactile /input. t = tap | swipe | back ; x, y, x2, y2 dans le
      * repère de l'image 800x480 ; ms = durée du glissé. Renvoie un compte rendu lisible.
      */
     String input(String t, int x, int y, int x2, int y2, int ms);

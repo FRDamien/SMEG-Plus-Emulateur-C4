@@ -22,8 +22,18 @@ import java.util.concurrent.atomic.AtomicInteger;
  *   /stream.mjpg    multipart/x-mixed-replace d'images JPEG
  *   /snapshot.jpg   une image JPEG (?wait=1 : attend une image différente de la précédente envoyée
  *                   à la même adresse IP, 5 s au plus, pour ne pas renvoyer un écran figé en boucle)
- *   /input          commande tactile : ?t=tap&x=&y=  ?t=swipe&x=&y=&x2=&y2=&ms=  ?t=back|home|recents
+ *   /input          commande tactile : ?t=tap&x=&y=  ?t=swipe&x=&y=&x2=&y2=&ms=  ?t=back
  *                   (repère de l'image 800x480) ; réponse GIF 1x1, ou texte avec &debug=1
+ *   /stats.js       smegStats(fps, flux) : images/s réellement envoyées au SMEG (3 dernières s) et
+ *                   1 si un flux MJPEG de cette adresse est ouvert, sinon 0 (chargé par <script> :
+ *                   compteur affiché + chien de garde de la page, sans XHR)
+ *   /stats          même chose en texte
+ *
+ * FPS mesurés : on compte les images NOUVELLES réellement écrites sur la socket. Le tampon d'envoi
+ * est réduit (64 Ko, 2-3 images) : si le SMEG décode moins vite, l'écriture bloque et le compte
+ * suit son rythme réel d'affichage, pas celui de l'encodeur.
+ * Un nouveau flux venant d'une adresse ferme le précédent de la même adresse (connexion morte
+ * après une coupure du partage Bluetooth, sinon bloquée jusqu'au délai TCP).
  *
  * Aucune dépendance Android : testable sur PC (voir test-pc/).
  */
@@ -35,6 +45,10 @@ final class HttpServer {
     private final ServerSocket ss;
     private final AtomicInteger conns = new AtomicInteger();
     private final Map<String, Long> lastSentByIp = new HashMap<String, Long>();
+    private final Map<String, Socket> streamByIp = new HashMap<String, Socket>();
+    private final long[] sentTimes = new long[512];
+    private int sentIdx;
+    private long sentTotal;
     private volatile boolean running = true;
 
     HttpServer(FrameSource src, int port) throws IOException {
@@ -104,11 +118,19 @@ final class HttpServer {
         if ("/".equals(path) || "/index.html".equals(path)) {
             String mode = params.get("mode");
             if (mode == null) mode = src.pageJpeg() ? "jpeg" : "auto";
-            byte[] page = Page.html(mode, src.fps(), src.showButtons()).getBytes("UTF-8");
+            src.log("page « / » (mode " + mode + ") demandée par " + ip);
+            byte[] page = Page.html(mode, src.fps(), src.showFps()).getBytes("UTF-8");
             send(out, 200, "text/html; charset=utf-8", head ? null : page, page.length);
         } else if ("/stream.mjpg".equals(path)) {
             if (head) { send(out, 200, "multipart/x-mixed-replace; boundary=" + BOUNDARY, null, -1); return; }
-            stream(c, out);
+            stream(c, out, ip);
+        } else if ("/stats.js".equals(path)) {
+            boolean mine;
+            synchronized (streamByIp) { mine = streamByIp.containsKey(ip); }
+            simple(out, 200, "text/javascript",
+                    "smegStats(" + String.format(java.util.Locale.ROOT, "%.1f", fps()) + "," + (mine ? 1 : 0) + ");");
+        } else if ("/stats".equals(path)) {
+            simple(out, 200, "text/plain", stats() + "\n");
         } else if ("/snapshot.jpg".equals(path)) {
             snapshot(out, ip, "1".equals(params.get("wait")), head);
         } else if ("/input".equals(path)) {
@@ -136,11 +158,41 @@ final class HttpServer {
             f = src.waitFrame(-1, 0);                // la dernière image est à jour
         }
         if (f == null) { simple(out, 503, "text/plain", "Pas encore d'image"); return; }
+        boolean fresh = prev == null || f.no > prev;
         synchronized (lastSentByIp) {
             if (lastSentByIp.size() > 64) lastSentByIp.clear();
             lastSentByIp.put(ip, f.no);
         }
         send(out, 200, "image/jpeg", head ? null : f.jpeg, f.jpeg.length);
+        if (!head && fresh) recordSent();
+    }
+
+    // ------------------------------------------------------------------ mesure des FPS
+
+    private void recordSent() {
+        synchronized (sentTimes) {
+            sentTimes[sentIdx] = System.currentTimeMillis();
+            sentIdx = (sentIdx + 1) % sentTimes.length;
+            sentTotal++;
+        }
+    }
+
+    /** Images nouvelles envoyées par seconde, moyenne des 3 dernières secondes. */
+    double fps() {
+        long lim = System.currentTimeMillis() - 3000;
+        int n = 0;
+        synchronized (sentTimes) { for (long t : sentTimes) if (t > lim) n++; }
+        return n / 3.0;
+    }
+
+    /** Ligne d'état pour l'appli : FPS réels vers le SMEG, flux ouverts, total envoyé. */
+    String stats() {
+        int streams;
+        synchronized (streamByIp) { streams = streamByIp.size(); }
+        long total;
+        synchronized (sentTimes) { total = sentTotal; }
+        return String.format(java.util.Locale.ROOT,
+                "SMEG : %.1f i/s affichées  —  flux ouverts : %d  —  images envoyées : %d", fps(), streams, total);
     }
 
     /** waitFrame en maintenant la demande active (sinon l'encodeur s'endort au bout de 3 s). */
@@ -163,8 +215,16 @@ final class HttpServer {
      * toutes les 10 s (maintien de la connexion). Un client lent ne ralentit que lui-même : il reçoit
      * toujours la dernière image disponible.
      */
-    private void stream(Socket c, OutputStream out) throws IOException {
+    private void stream(Socket c, OutputStream out, String ip) throws IOException {
         c.setSoTimeout(0);
+        c.setKeepAlive(true);
+        try { c.setSendBufferSize(64 * 1024); } catch (Exception ignored) {}
+        Socket old;
+        synchronized (streamByIp) { old = streamByIp.put(ip, c); }
+        if (old != null && old != c) { src.log("flux précédent de " + ip + " fermé (remplacé)"); closeQuietly(old); }
+        long t0 = System.currentTimeMillis(), sent = 0;
+        String cause = "fin normale";
+        src.log("flux MJPEG ouvert par " + ip);
         String hdr = "HTTP/1.0 200 OK\r\n"
                 + "Content-Type: multipart/x-mixed-replace; boundary=" + BOUNDARY + "\r\n"
                 + "Cache-Control: no-cache, no-store, must-revalidate\r\n"
@@ -191,9 +251,16 @@ final class HttpServer {
                 out.write(f.jpeg);
                 out.write(("\r\n--" + BOUNDARY + "\r\n").getBytes("ISO-8859-1"));
                 out.flush();
+                if (!dup) { recordSent(); sent++; }
             }
+        } catch (IOException e) {
+            cause = String.valueOf(e.getMessage());
+            throw e;
         } finally {
             src.clientLeave();
+            synchronized (streamByIp) { if (streamByIp.get(ip) == c) streamByIp.remove(ip); }
+            src.log("flux MJPEG de " + ip + " fermé après " + (System.currentTimeMillis() - t0) / 1000 + " s, "
+                    + sent + " images (" + cause + ")");
         }
     }
 

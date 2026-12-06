@@ -26,7 +26,7 @@ public class TouchService extends AccessibilityService {
     protected void onServiceConnected() {
         super.onServiceConnected();
         instance = this;
-        Log.i(MirrorService.TAG, "contrôle tactile actif");
+        Log.i(WazeService.TAG, "contrôle tactile actif");
     }
 
     @Override
@@ -108,12 +108,12 @@ public class TouchService extends AccessibilityService {
                         }
                         @Override public void onCancelled(GestureDescription g) {
                             lastGesture = "annulé (écran " + displayId + ")";
-                            Log.w(MirrorService.TAG, "geste annulé, écran " + displayId);
+                            Log.w(WazeService.TAG, "geste annulé, écran " + displayId);
                         }
                     }, null);
-                    if (!ok[0]) Log.w(MirrorService.TAG, "geste refusé, écran " + displayId);
+                    if (!ok[0]) Log.w(WazeService.TAG, "geste refusé, écran " + displayId);
                 } catch (Exception e) {
-                    Log.w(MirrorService.TAG, "geste impossible : " + e);
+                    Log.w(WazeService.TAG, "geste impossible : " + e);
                 } finally {
                     done.countDown();
                 }

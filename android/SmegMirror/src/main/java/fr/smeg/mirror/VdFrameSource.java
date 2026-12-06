@@ -6,7 +6,7 @@ import android.util.Log;
 /**
  * FrameSource du mode « Waze 800x480 » : les images viennent de VdService (processus shell) par
  * binder. Un seul fil « pompe » interroge le service, et seulement quand un client regarde ;
- * HttpServer sert ensuite ces images exactement comme dans le mode écran du téléphone.
+ * HttpServer sert ensuite ces images en HTTP.
  */
 final class VdFrameSource implements FrameSource {
     interface InputHandler { String input(String t, int x, int y, int x2, int y2, int ms); }
@@ -15,7 +15,7 @@ final class VdFrameSource implements FrameSource {
     private volatile VdClient client;
     private final InputHandler inputHandler;
     private final int fps;
-    private final boolean pageJpeg, showButtons;
+    private final boolean pageJpeg, showFps;
     private byte[] lastJpeg;
     private long frameNo, remoteNo = -1, lastUpdate;
     private int clients;
@@ -23,8 +23,8 @@ final class VdFrameSource implements FrameSource {
     private boolean running = true;
     volatile String lastError;
 
-    VdFrameSource(int fps, boolean pageJpeg, boolean showButtons, InputHandler h) {
-        this.fps = fps; this.pageJpeg = pageJpeg; this.showButtons = showButtons; this.inputHandler = h;
+    VdFrameSource(int fps, boolean pageJpeg, boolean showFps, InputHandler h) {
+        this.fps = fps; this.pageJpeg = pageJpeg; this.showFps = showFps; this.inputHandler = h;
         Thread t = new Thread(new Runnable() { public void run() { pump(); } }, "vd-pump");
         t.setDaemon(true);
         t.start();
@@ -62,7 +62,7 @@ final class VdFrameSource implements FrameSource {
                 lastError = null;
             } catch (Exception e) {
                 lastError = "service shell injoignable : " + e;
-                Log.w(MirrorService.TAG, lastError);
+                Log.w(WazeService.TAG, lastError);
                 try { Thread.sleep(1000); } catch (InterruptedException ie) { return; }
             }
         }
@@ -93,7 +93,8 @@ final class VdFrameSource implements FrameSource {
     }
 
     @Override public boolean pageJpeg() { return pageJpeg; }
-    @Override public boolean showButtons() { return showButtons; }
+    @Override public boolean showFps() { return showFps; }
+    @Override public void log(String msg) { Log.i(WazeService.TAG, msg); }
     @Override public int fps() { return fps; }
     @Override public String input(String t, int x, int y, int x2, int y2, int ms) {
         return inputHandler.input(t, x, y, x2, y2, ms);

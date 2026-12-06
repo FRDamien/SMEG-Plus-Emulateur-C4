@@ -28,7 +28,7 @@ public class VdProvider extends ContentProvider {
         if (b == null || !VdService.isOurs(b)) return null;
         WazeService w = WazeService.instance;
         if (w == null) {
-            Log.w(MirrorService.TAG, "service shell reçu mais le mode Waze n'est pas démarré");
+            Log.w(WazeService.TAG, "service shell reçu mais le mode Waze n'est pas démarré");
             return null;
         }
         w.onShellService(b);

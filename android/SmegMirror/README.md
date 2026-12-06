@@ -10,6 +10,15 @@ Le but est d'afficher l'écran du téléphone sur l'autoradio SMEG+ de la C4 Pic
 quand on fait un appui long sur la touche Internet. Il suffit de faire pointer cette URL vers le
 téléphone, joint par le partage de connexion Bluetooth.
 
+> **Version du 2026-12-06 (après l'essai en voiture du week-end)** : l'appli ne fait plus que le
+> mode **Waze 800x480 (Shizuku)**. Le mode « écran du téléphone » (MediaProjection, `MirrorService`)
+> est retiré, tout comme les boutons Retour / Accueil / Récents. Le **port est figé à 8080**
+> et la **qualité JPEG à 50**. Nouveautés : la mesure des **images/s réellement affichées par
+> le SMEG** (dans l'appli, sur `/stats`, et en option dans un coin de l'écran du SMEG), un
+> **chien de garde** qui rouvre le flux après une coupure (partage Bluetooth coupé au
+> démarrage du moteur), et un journal logcat des connexions (`adb logcat -s SmegMirror`). Les
+> sections plus bas qui parlent de MediaProjection décrivent l'ancienne version.
+
 ## Origine et licence
 
 L'appli s'inspire de [vitRemote](https://github.com/vitvu/vitRemote) (licence **MIT**). On en
@@ -320,7 +329,6 @@ SmegMirror/
   src/main/AndroidManifest.xml
   src/main/java/fr/smeg/mirror/
     MainActivity.java         écran unique : réglages, Démarrer/Arrêter, IP, état du tactile
-    MirrorService.java        service au premier plan, MediaProjection, ImageReader, JPEG
     HttpServer.java           serveur HTTP fait main (sans dépendance Android)
     Page.java                 page HTML (MJPEG / JPEG, ES3)
     FrameSource.java          interface entre le service et le serveur
