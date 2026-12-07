@@ -20,14 +20,14 @@ import rikka.shizuku.Shizuku;
 
 /**
  * Mode « Waze 800x480 (Shizuku) » : pas de MediaProjection. Un service shell (VdService, dans un
- * processus app_process lancé par Shizuku via VdStarter, binder remis par VdProvider) crée un écran virtuel 800x480 à 160 dpi (sans barre de navigation), y lance Waze en plein écran et
+ * processus app_process lancé par Shizuku via VdStarter, binder remis par VdProvider) crée un écran virtuel 800x480 à 160 dpi (avec la barre Retour/Accueil/Récents si « Forcer le mode bureau » est actif), y lance Waze en plein écran et
  * renvoie les images en JPEG. Ce service-ci (processus de l'appli) les sert en HTTP (port 8080)
  * et route le tactile vers l'écran virtuel.
  */
 public class WazeService extends Service {
     static final String ACTION_STOP = "fr.smeg.mirror.STOP_WAZE";
     static final String COMPONENT = "com.waze/.FreeMapAppActivity";
-    static final int VD_W = 800, VD_H = 480, VD_DPI = 160, CROP_H = 480;   // écran sans barre de navigation (mode bureau forcé coupé, voir VdEngine) : rien à rogner
+    static final int VD_W = 800, VD_H = 480, VD_DPI = 160, CROP_H = 480;   // pas de rognage : la barre de navigation (mode bureau forcé) reste visible et utilisable
     /** Réglages figés (retour essai voiture 06/12) : port 8080 (URL du patch SMEG), JPEG qualité 50. */
     static final int PORT = 8080, QUALITY = 50;
     static final String TAG = "SmegMirror";
@@ -91,6 +91,9 @@ public class WazeService extends Service {
         startForegroundCompat();
         if (source != null) return START_NOT_STICKY;      // déjà en marche
         lastError = null;
+        java.io.File dir = getExternalFilesDir(null);
+        if (dir != null) Journal.init(new java.io.File(dir, "journal.txt"));
+        Journal.log("=== démarrage du mode Waze");
 
         source = new VdFrameSource(sp.getInt("fps", 10), sp.getBoolean("jpeg_page", false),
                 sp.getBoolean("show_fps", false), new VdFrameSource.InputHandler() {
@@ -136,6 +139,7 @@ public class WazeService extends Service {
             source.setClient(c);
             state = "écran virtuel " + displayId + " (" + VD_W + "x" + VD_H + ", rogné à " + CROP_H + "), Waze : " + r[1];
             Log.i(WazeService.TAG, state);
+            Journal.log(state);
         } catch (Exception e) {
             fail("création de l'écran virtuel : " + e.getMessage());
         }
@@ -145,6 +149,7 @@ public class WazeService extends Service {
         lastError = msg;
         state = "erreur";
         Log.e(WazeService.TAG, msg);
+        Journal.log("ERREUR " + msg);
         stopSelf();
     }
 
@@ -177,6 +182,7 @@ public class WazeService extends Service {
         }
         lastInput = t + " (" + x + "," + y + ") : " + r;
         Log.i(WazeService.TAG, "input waze " + lastInput);
+        Journal.log("tactile " + lastInput);
         return r;
     }
 
@@ -193,6 +199,7 @@ public class WazeService extends Service {
 
     @Override
     public void onDestroy() {
+        Journal.log("=== arrêt du mode Waze");
         instance = null;
         if (source != null) source.close();
         if (server != null) server.close();

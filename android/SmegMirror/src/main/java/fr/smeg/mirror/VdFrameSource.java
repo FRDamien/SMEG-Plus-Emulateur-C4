@@ -63,6 +63,7 @@ final class VdFrameSource implements FrameSource {
             } catch (Exception e) {
                 lastError = "service shell injoignable : " + e;
                 Log.w(WazeService.TAG, lastError);
+                Journal.log(lastError);
                 try { Thread.sleep(1000); } catch (InterruptedException ie) { return; }
             }
         }
@@ -94,7 +95,7 @@ final class VdFrameSource implements FrameSource {
 
     @Override public boolean pageJpeg() { return pageJpeg; }
     @Override public boolean showFps() { return showFps; }
-    @Override public void log(String msg) { Log.i(WazeService.TAG, msg); }
+    @Override public void log(String msg) { Log.i(WazeService.TAG, msg); Journal.log(msg); }
     @Override public int fps() { return fps; }
     @Override public String input(String t, int x, int y, int x2, int y2, int ms) {
         return inputHandler.input(t, x, y, x2, y2, ms);

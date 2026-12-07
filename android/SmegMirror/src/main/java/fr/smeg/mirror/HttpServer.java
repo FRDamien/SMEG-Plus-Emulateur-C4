@@ -152,6 +152,8 @@ final class HttpServer {
     }
 
     private void snapshot(OutputStream out, String ip, boolean waitNew, boolean head) throws IOException {
+        long t0 = System.currentTimeMillis();
+        noteGap(t0, ip);
         src.snapshotDemand();
         long cur = src.currentFrameNo();
         Long prev;
@@ -170,8 +172,43 @@ final class HttpServer {
             if (lastSentByIp.size() > 64) lastSentByIp.clear();
             lastSentByIp.put(ip, f.no);
         }
+        long t1 = System.currentTimeMillis();
         send(out, 200, "image/jpeg", head ? null : f.jpeg, f.jpeg.length);
         if (!head && fresh) recordSent();
+        if (!head) noteSent(f.jpeg.length, t1 - t0, System.currentTimeMillis() - t1);
+    }
+
+    // ------------------------------------------------------------------ journal des images (essais en voiture)
+
+    private final Object snapLock = new Object();
+    private long lastSnapEnd, sumStart, nSnap, sumBytes, sumWait, sumSend, maxSend;
+
+    /** Trou de plus de 2,5 s entre deux demandes d'image : le SMEG ne demande plus rien (écran noir ?). */
+    private void noteGap(long now, String ip) {
+        long gap;
+        synchronized (snapLock) { gap = lastSnapEnd > 0 ? now - lastSnapEnd : 0; }
+        if (gap > 2500) src.log("aucune image demandée par " + ip + " pendant " + gap / 100 / 10.0 + " s");
+    }
+
+    /** Bilan toutes les 30 s : images/s, taille moyenne, débit, attente d'une image neuve, durée d'envoi. */
+    private void noteSent(int bytes, long waitMs, long sendMs) {
+        String line = null;
+        synchronized (snapLock) {
+            long now = System.currentTimeMillis();
+            lastSnapEnd = now;
+            if (sumStart == 0) sumStart = now;
+            nSnap++; sumBytes += bytes; sumWait += waitMs; sumSend += sendMs;
+            if (sendMs > maxSend) maxSend = sendMs;
+            long dt = now - sumStart;
+            if (dt >= 30000) {
+                line = String.format(java.util.Locale.ROOT,
+                        "bilan %d s : %.2f i/s, %d Ko/image, %.1f Ko/s, attente image %d ms, envoi %d ms (max %d)",
+                        dt / 1000, nSnap * 1000.0 / dt, sumBytes / nSnap / 1024, sumBytes / 1.024 / dt,
+                        sumWait / nSnap, sumSend / nSnap, maxSend);
+                sumStart = now; nSnap = 0; sumBytes = 0; sumWait = 0; sumSend = 0; maxSend = 0;
+            }
+        }
+        if (line != null) src.log(line);
     }
 
     // ------------------------------------------------------------------ mesure des FPS

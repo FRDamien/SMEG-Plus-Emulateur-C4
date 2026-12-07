@@ -58,6 +58,66 @@ Hypothèses à vérifier dans QEMU :
 
 Repli (a2), non implémenté : à la fin de l'AVR, si MIRR est posé, renvoyer INT_OPEN_HELP_MENU. Il faudrait alors un crochet dans DeactivateZ9Panel @02543724.
 
+## Repli a2 (paquet 06b) : renvoyer l'ouverture du mirror à la fin de l'AVR
+
+**Constat voiture (07/12, paquet 06 avec CAVE_E).** Après une marche arrière, l'appli Internet (8) revient bien au
+premier plan (carrousel = 4 : CAVE_E fonctionne), mais sur sa page d'accueil Multicity. **L'hypothèse 1 est fausse** :
+au « show », l'appli 8 n'affiche pas son menu courant (notice 0x3e). CAVE_E est gardé : c'est lui qui ramène l'appli 8.
+
+**Chemin de la sortie de l'AVR (flux 1).**
+- `CommonActivateZ9Panel` @02543bec / `DeactivateZ9Panel` @02543724 appellent
+  `C_BCM_HMI_DESKTOP_SERVICE_CLIENT::SetApplicationVisibility(appli 0x14, mode 6, visible 1/0, 1)` @02605058.
+  DeactivateZ9Panel ne fait rien d'autre (log, MakeAvrSpy, drapeaux +0x14/+0x15) : la suite est asynchrone.
+- Serveur desktop (BCM) : `C_BCM_DesktopServicesCarrousel::RestoreApplication` @015030a8 → `ShowApplication` @01502c68.
+- Côté IHM : `C_HMI_ClientDesktopFsm::ShowApplication(const ulong& appli, const ulong& mode)` @0228a3ec, exécutée
+  dans le thread IHM desktop (`this` est un `C_HMI_ModuleThread` : elle-même appelle `SendMessage(this, msg)`).
+  Elle envoie la notification de visibilité (cmd 0x11) à l'ancienne et à la nouvelle appli, puis
+  `this+0x50e2c` = appli, `this+0x50e8c` = mode. L'ancien mode est copié en `0x18(r31)` @0228aefc, sur tous les
+  chemins (aucune branche ne contourne 0x0228aef0). Sortie normale unique : `0x0228b0f8 lwz r3,0x20c(r31)`.
+
+**Correctif RA2** (`repack/patch_repli_a2.py` → `emu/patches/c4_complet_2026-12-06b.json`, 28 entrées, flux 1 seul) :
+
+| Adresse | Origine | Nouveau | Rôle |
+|---|---|---|---|
+| 0x0228b0f8 | `807f020c` | `485fec90` (b 0x02889d88) | sortie de ShowApplication → RA2 |
+| 0x02889d88..0x02889df8 (112 o) | code mort de `do_test_Rosace_status`, juste après H1'' | RA2 | voir ci-dessous |
+
+```
+RA2: si *(0x0377d700) == 'MIRR'            ; mirror ouvert depuis la dernière vraie notice
+     et 0x18(r31) == 6                      ; on sort d'un écran Z9 (AVR, CityPark)
+     et *(0x1fc(r31)) == 8                  ; l'appli montrée est Internet
+       stwu r1,-0x130(r1)
+       C_HMI_SystemMessage msg (C1 @02709eb8)
+       CreateNotificationCommand(msg, 8, 0x35, 0x16) @02707a84   ; même message qu'EGG2 (INT_OPEN_HELP_MENU)
+       SendMessage(this FSM, msg) @026ae49c ; D1 @02709b88 ; addi r1,r1,0x130
+     lwz r3,0x20c(r31) ; b 0x0228b0fc
+```
+
+Appels en `bl` relatifs (LR est rechargé par l'épilogue d'origine). Le message part après la notification « show »
+envoyée plus haut par la même fonction, sur le même transport : l'appli 8 affiche son accueil puis ouvre la notice.
+Pas de boucle : la réouverture de la notice ne repasse pas par un mode 6.
+
+**Vérifications faites.** Octets d'origine (28 entrées), aucun chevauchement, mode 6 de l'AVR relu dans
+CommonActivate/DeactivateZ9Panel. Unicorn, 7 cas : fin d'AVR → Internet + MIRR = envoi ; sans MIRR, vers Audio,
+hors AVR (ancien mode 0/1), à l'entrée de l'AVR (appli 0x14), drapeau voisin = aucun envoi ; r1/r31/r3 rendus intacts.
+Paquet `repack/out/SMEG_PLUS_UPG_C4_2026-12-06b.zip` (155,3 Mo, `--voix FrenchFr --logos logos_fr` comme le 06) :
+`--verifier` OK (74 / 64 / en-tête). Par rapport au 06, le code décompressé ne change qu'en 0x0228b0f8 et 0x02889d88..df8.
+
+**Limites.**
+- Si MIRR est resté posé (mirror ouvert puis Multicity par appui long), une marche arrière depuis Multicity rouvrira le
+  mirror. L'appui long Internet ne remet pas MIRR à 0 (seule la vraie notice, via le STUB, le fait).
+- Le numéro d'appli 8 de la FSM est supposé identique à celui des notifications IHM (EGG2, H1'' l'utilisent déjà).
+- Pas de FDE pour RA2 (comme EGG2/H1) : une exception C++ dans SendMessage serait fatale (aucune connue sur ce chemin).
+
+**À valider dans QEMU** (la marche arrière n'est pas simulable directement) :
+1. Mirror ouvert (Internet court : MIRR posé), puis Internet long → Multicity.
+2. gdb : point d'arrêt matériel en 0x0228b0f8 ; quand `*(*(r31+0x1fc)) == 8`, écrire `6` en `r31+0x18`
+   (simule « on sort de l'AVR »), continuer ; points d'arrêt en 0x02889dd4 (CreateNotificationCommand) et
+   0x02889de0 (SendMessage) pour confirmer l'envoi.
+3. Attendu : la notice 0x3e (mirror) remplace Multicity. Pour provoquer un ShowApplication(8) : touche Audio puis
+   Internet long, ou appel de `DeactivateZ9Panel(*(0x036d4128), 0)` par gdb (risqué hors du thread drive).
+4. En voiture : mirror ouvert, marche arrière, marche avant → Waze doit revenir.
+
 ## B2b : « Notice interdite » après Température, et ouverture en roulant
 
 **Cause (flux 2).**
@@ -207,3 +267,32 @@ Candidats selon ce que montre le diagnostic :
    - vérifier que C_GUI_WebView::processMessage(0x23) reçoit une QWebView non nulle (getWebView @021ee080).
 5. **B4b.** À l'ouverture du mirror, point d'arrêt sur 0x027f6d40 (cas 0x40 de l'appli BT) puis sur 0x027ffca8 (ReconnectToInternetProfile).
 6. **B4a.** Si le BT est simulé : un message de connexion A2DP avec l'état Internet à 1 doit faire passer par 0x02889b60, avec GetAddressConnectedToProfile qui renvoie 0, puis par 0x027ffca8. Sinon, le test se fera en voiture : se connecter au téléphone sans toucher à rien, et le PAN doit monter tout seul.
+
+## ST : écran noir du mirror aux stops (paquet 06c, 07/12)
+
+**Constat voiture (07/12 midi, paquet 06).** Écran noir en arrivant à un stop et en repartant.
+
+**Reproduit dans QEMU** (`emu/wsl/roule_stop.py`, vitesse forcée 50 → 0 → 50 → 0 km/h, journal SmegMirror) : à chaque
+transition, la page du mirror est demandée DEUX fois (rechargement complet, noir jusqu'à la 1re image ; en voiture à
+0,7 i/s, cela dure plusieurs secondes).
+
+**Chaîne** (`emu/wsl/stop_pile.py`, points d'arrêt + pile) : `C_HMI_INT_APP_BASE::HandleDBusMessage` cas 0xaf3 (état de
+conduite), branche écran 0x3e → `C_HMI_INT_APP_BASE::RefreshCurrentMenuScreen` @04c95a3c (appel en 0x04cb17e0, retour
+0x04cb17e4) → `C_HMI_MENU_MGR::RefreshCurrentMenuScreen` @026d4a38 → `C_MENU_STATE::RefreshCurrentScreen` →
+`C_HMI_INET_UserGuide_BSC_Z1::SetScreenProperties` → `embedUserGuideWebView` → `CreateEmbeddedWebView` (H1'') et
+message de configuration → `C_GUI_InetAddonConnector::load_URL` → `C_Addon_BrowserWrapper::loadUrl`.
+
+**Correctif ST (flux 1, `repack/patch_stop_reload.py`, `emu/patches/st_stop_reload.json`).**
+- 0x026d4a38 `9421ffd0` → `481b5210` (b ST).
+- ST en 0x02889c48..0x02889c94 (`do_test_Rosace_update`, mort ; zone libre après P3/CAVE_E) : cave feuille (r11, r12,
+  cr7). Si LR == 0x04c95ad4 (appel depuis INT_APP_BASE::RefreshCurrentMenuScreen) ET `*(r1+0x34)` == 0x04cb17e4 (cas
+  0xaf3, écran 0x3e) ET `*(0x0377d700)` == 'MIRR' → `blr` (rien n'est rafraîchi) ; sinon `stwu r1,-0x30(r1)` et
+  retour en 0x026d4a3c.
+- Les autres rafraîchissements (autres messages, autres écrans, vraie notice sans MIRR) ne changent pas.
+
+**Validé dans QEMU** (écrit en RAM par `emu/wsl/ecrit_ram.py`) : 4 transitions, 0 rechargement (contre 8 sans ST),
+mirror affiché à l'arrêt comme en roulant.
+
+**Paquet 06c** = 06b (RA2) + ST : `emu/patches/c4_complet_2026-12-06c.json` (30 entrées),
+`repack/out/SMEG_PLUS_UPG_C4_2026-12-06c.zip` (`--voix FrenchFr --logos logos_fr`), `--verifier` OK (74 / 64 /
+en-tête). Livré dans `Patch 2026-12-07/` et sur la clé.

@@ -1,0 +1,187 @@
+{
+ "name": "C4 complet 2026-12-06b : 06 + repli a2 (retour au mirror après la marche arrière)",
+ "description": "BT agressif ; appui long Internet -> notice sur http://<DNS PAN>:8080/ (repli 192.168.44.1), croix masquée en mode mirror ; comodo page suivante sans RAZ ; reconnexion auto demande A2DP+Internet. ; Internet court au relâchement (appui long = notice seule) ; appui long comodo (0x30 état 3) = appui long Internet (drapeau MIRR + notice mirror). ; mirror Waze garde en roulant si ouvert a l arret (H1, flux 1). ; [2026-12-06] Internet COURT = mirror, LONG = Internet d'origine (B1) ; ouverture mirror : carrousel = position Internet (4) pour revenir au mirror après la marche arrière (B2a) et demande PAN au BT (B4b) ; en roulant, vue mirror montrée dès que la webkit existe (H1'', B2b) ; PAN demandé quand HFP/A2DP se connecte (P3, B4a). ; [2026-12-06b] repli a2 : à la fin d'un écran Z9 (AVR), si l'appli Internet revient au premier plan et que MIRR est posé, ClientDesktopFsm::ShowApplication renvoie le message d'ouverture du mirror (8, 0x35, 0x16) -> notice 0x3e au lieu de l'accueil Multicity. | 06c : + ST (pas de rechargement du mirror aux arrêts/départs, cas 0xaf3)",
+ "firmware": "SMEG 5.43.A.R2 — NAV f_BigQuick (flux 1) @ 0x01000000",
+ "patches": [
+  {
+   "addr": "0x01826638",
+   "orig": "39200bb8",
+   "asm": "li r9, 800",
+   "comment": "Capacité de la file PCM Bluetooth en ms (origine 3000)."
+  },
+  {
+   "addr": "0x0182664c",
+   "orig": "380003e8",
+   "asm": "li r0, 250",
+   "comment": "Niveau cible / préremplissage en ms (origine 1000)."
+  },
+  {
+   "addr": "0x02f47b5c",
+   "orig": "fe59526c",
+   "new": "fe595450",
+   "comment": "KIM_15 : cas 0x400 (Internet appui LONG) -> 0x014dcf00 = code Internet d'origine (FctCondition, 'F'/0x64ca, DarkWakeUP) [B1 2026-12-06 : long = Internet]"
+  },
+  {
+   "addr": "0x02497b00",
+   "orig": "392915347d2903a64e800421",
+   "new": "388064d138a000484b04526c",
+   "comment": "li r4,0x64d1 ; li r5,0x48 ; b 0x014dcd74 -> SendKeyEventNoAutoRepeat(this,0x64d1,0x48,0)"
+  },
+  {
+   "addr": "0x0249f2d4",
+   "orig": "480001bc",
+   "new": "4bff87a5",
+   "comment": "HandleKeyboardMessage : « b 0x0249f490 » -> « bl 0x02497a78 » (EGG2)"
+  },
+  {
+   "addr": "0x02497a78",
+   "orig": "9421ffd07c0802a69001003493a1002493e1002c7c3f0b783d2002493929753c7d2903a64e8004217c601b78901f000c801f000c2f800000419e0134386001243d20002a3929c0a87d2903a64e8004217c601b78901f0018807f00183d2002703929200c7d2903a64e800421801f0018901f0008807f00083880000038a0001638c000543d200270",
+   "new": "9421ffd07c0802a69001003493a1002493e1002c7c3f0b7838000000901f0018817f0000812b00402f890048409e00d483ab00383d2003783c004d49600052529009d7009421fed0386100083d20027139299eb87d2903a64e800421386100083880000838a0003538c000163d20027039297a847d2903a64e8004217fa3eb783881000848000054",
+   "comment": "EGG2 partie 1 : touche 0x48 -> drapeau + message INT_OPEN_HELP_MENU"
+  },
+  {
+   "addr": "0x02497b50",
+   "orig": "3d20032a38697a103880000038a0000038c0000038e0000039000000392000003d600103396b46d07d6903a64e800421813f000c812900003929002c800900007c0903a6",
+   "new": "3d20026b3929e49c7d2903a64e800421483f20903d20027139299b887d2903a64e8004213821013081610000800b00047c0803a683abfff483ebfffc7d615b7848007900",
+   "comment": "EGG2 partie 2 (après le pad d'exception d'origine) [2026-12-06 : mot 0x02497b60 « addi r3,r1,8 » -> b CAVE_E (carrousel=4 + demande PAN), l'addi est réexécuté dans CAVE_E]"
+  },
+  {
+   "addr": "0x026f3cf4",
+   "orig": "9421ffe0",
+   "new": "48196268",
+   "comment": "CreateLoadURL : « stwu r1,-0x20(r1) » -> « b HOOK »"
+  },
+  {
+   "addr": "0x02889f5c",
+   "orig": "9421ffd07c0802a69001003493e1002c7c3f0b783d200289392998407d2903a64e8004217c601b78901f0008801f00082f800000419e0088807f00083d2002883929dd807d2903a64e8004217c601b782f800000419e00383d2003303869aca83880000038a0000038c0000038e0000039000000392000003d600103396b46d07d6903a64e800421480000343d2003303869aca83880000038a0000038c0000038e0000039000000392000003d600103396b46d07d6903a6",
+   "new": "9421ffd07c0802a69001003493e1002c7c3f0b78907f0008909f000c3d2003788009d7003d604d49616b52527f805800409e0064800400182b80000839240004419c000881240004800900003d600071616b00727f805800409e003c800900043d600063616b003a7f805800409e00289421ffb0386100084bfffe2d807f000c3d2002173929d9b47d2903a64e80042138210050807f0008809f000c81610000800b00047c0803a683ebfffc7d615b789421ffe04be69ce8",
+   "comment": "HOOK v3 : si drapeau et \"qrc:\" -> BUILD -> operator=(url, r4)"
+  },
+  {
+   "addr": "0x02889b44",
+   "orig": "9421feb07c0802a69001015493a1014493e1014c7c3f0b783d200289",
+   "new": "3d200378380000009009d7003d20027039297a847d2903a64e800420",
+   "comment": "STUB Aide interactive : drapeau = 0 ; b CreateNotificationCommand"
+  },
+  {
+   "addr": "0x028899e4",
+   "orig": "9421feb07c0802a69001015493a1014493e1014c7c3f0b783d200289392998407d2903a64e8004217c601b78901f0008801f00082f80",
+   "new": "0068007400740070003a002f002f003100390032002e003100360038002e00340034002e0031003a0038003000380030002f00000000",
+   "comment": "URL de REPLI UTF-16BE « http://192.168.44.1:8080/ » (si ipdnsc.primaryns absent ou invalide)"
+  },
+  {
+   "addr": "0x0249c48c",
+   "orig": "3d20027039297a84",
+   "new": "3d20028939299b44",
+   "comment": "Aide interactive : CreateNotificationCommand -> STUB (remise à zéro du drapeau)"
+  },
+  {
+   "addr": "0x0249d2cc",
+   "orig": "3d20027039297a84",
+   "new": "3d20028939299b44",
+   "comment": "Aide interactive : CreateNotificationCommand -> STUB (remise à zéro du drapeau)"
+  },
+  {
+   "addr": "0x024f9fe8",
+   "orig": "907f0008813f00083d29000538090edc7c0303783d2002543929e5e87d2903a64e800421",
+   "new": "4800395d2f830000419e001c4810b3ed4800001460000000600000006000000060000000",
+   "comment": "C_HMI_DRIVE_APP_BASE::SwitchTrip : TripManagement::SwitchTrip -> RequestNextApplication(GetDesktopClientPointer()) (page principale suivante)"
+  },
+  {
+   "addr": "0x02521dc8",
+   "orig": "4e800421",
+   "new": "60000000",
+   "comment": "C_HMI_DRIVE_POPUP::HandleKeyboardMessage : appui long (0x4000049) -> plus de ResetTrip"
+  },
+  {
+   "addr": "0x02889e00",
+   "orig": "9421feb07c0802a69001015493a1014493e1014c7c3f0b783d200289392998407d2903a64e8004217c601b78901f0008801f00082f800000419e0108381f000c7c0303783d200272392980b07d2903a64e800421381f000c7c0303783880000038a0000138c034bc3d2002713929de2c7d2903a64e8004217c601b782f800000419e0050801f0008393f000c7c0303787d244b783d20026b3929e49c7d2903a64e8004217c601b782f800000419e00403d20033038698fdc3d200103392946c87d2903a64cc631824e800421480000203d200330386990143d200103392946c87d2903a64cc631824e800421381f000c7c0303783d20027139297d807d2903a64e8004214800003c907f013883bf0138381f000c7c0303783d20027139297d807d2903a64e800421",
+   "new": "9421ffd07c0802a69001003493e1002c7c7f1b7838000010900100183c60028938639f043881000838a100183d200032392955d87d2903a64e8004212f830000419e0088394100083960000039800000892a00002f890000419e002c394a0001398c00012f89002e409e000c396b00014bffffe03929ffd02b890009419d004c4bffffd02f8b0003409e00402f8c0007419c00387fe9fb783d400289394a9f184800004939410008480000413d400289394a9f204800003538000000b00900007fe4fb784800000c3c800289388499e481610000800b00047c0803a683ebfffc7d615b784e800020880a00002f8000004d9e0020b0090000394a0001392900024bffffe86970646e73632e7072696d6172796e7300000000687474703a2f2f003a383038302f0000",
+   "comment": "BUILD : ipcom_sysvar_get(\"ipdnsc.primaryns\") -> L\"http://a.b.c.d:8080/\" ; sinon URL fixe"
+  },
+  {
+   "addr": "0x21326f8",
+   "orig": "4800007c",
+   "new": "487575a8",
+   "comment": "C_GUI_WebView::processMessage (0x23, show) : apres QGraphicsItem::show(proxy) -> b CAVE"
+  },
+  {
+   "addr": "0x2889ca0",
+   "orig": "9421feb07c0802a69001015493a1014493e1014c7c3f0b783d200289392998407d2903a64e8004217c601b78901f0008801f00082f800000419e010c381f000c7c0303783d200272392980b07d2903a64e800421381f000c7c0303783880000038a0000138c034bc38e000013d200271392935947d2903a64e8004217c601b78",
+   "new": "813f00342f89003e409e006c813f00382f890008409e0060807f00483863000881230004c02900143d800289c00c9d18c1ac9d1c3d400378800ad7003d604d49616b5252ff8168007f005800409a0010409c0024ec21002a4800000c419c0018ec2100283d2001da3929500c7d2903a64e8004214b8a8a60447a000043fa0000",
+   "comment": "CAVE (do_test_Rosace_status) : ecran 0x3e/appli 8 ; MIRR -> z+=1000 (vue web au-dessus de la croix) ; sinon z-=1000 si leve"
+  },
+  {
+   "addr": "0x027fedf4",
+   "orig": "38000002",
+   "new": "38000006",
+   "comment": "C_HMI_BT_MGR::AutoConnect : étape A2DP « li r0,2 » -> « li r0,6 » (A2DP + Internet) — repack/internet_auto_plan.md P2"
+  },
+  {
+   "addr": "0x2f47b50",
+   "orig": "fe595450fe59526c",
+   "new": "fe59526cff550050",
+   "comment": "KIM_15 : 0x3fd (état 1) -> default ; 0x3fe (RELÂCHEMENT court) -> 0x02497b00 (stub mirror) [B1 2026-12-06 : court = mirror]"
+  },
+  {
+   "addr": "0x2f479b4",
+   "orig": "fe5949c4",
+   "new": "ff55024c",
+   "comment": "KIM_6 : cas 0x1bb (comodo 0x30, état 3 = appui long ; était 'I'|0x4000000 -> Drive/ResetTrip) -> COMODO-LONG 0x02497b0c"
+  },
+  {
+   "addr": "0x2497b0c",
+   "orig": "7c601b782f800000409e003c480000cc",
+   "new": "9421fff083c10018938100104bffffe8",
+   "comment": "COMODO-LONG : convertit le cadre KIM_6 (0x10, r30@8 r31@0xc) en cadre KIM_15 (0x20, r28@0x10 r31@0x1c) puis b 0x02497b00 (li r4,0x64d1 ; li r5,0x48 ; b 0x014dcd74 = SendKeyEventNoAutoRepeat(kim,0x64d1,0x48,0) ; épilogue KIM_15). L'appel se fait donc depuis KIM_15 (FDE exact). repack/touches_plan.md"
+  },
+  {
+   "addr": "0x02712e90",
+   "orig": "9421ffc0",
+   "new": "48176e90",
+   "comment": "CreateEmbeddedWebView : stwu -> b H1 (roulage mirror) - repack/roulage_plan.md"
+  },
+  {
+   "addr": "0x02889d20",
+   "orig": "2f800000419e0050801f0008393f000c7c0303787d244b783d20026b3929e49c7d2903a64e8004217c601b782f800000419e00403d2003303869ac4c3d200103392946c87d2903a64cc631824e800421480000203d2003303869ac843d200103392946c87d2903a6",
+   "new": "2f84003e409e005c2f850008409e0054816101643d8004cd618c3db47f8b6000409e00403d600378816bd7003d804d49618c52527f8b6000409e0028816101383d6b0005898b132b2f8c0000409e0010818b10e82f8c0002409e000838e000019421ffc04be89110",
+   "comment": "H1'' (do_test_Rosace_status) : ecran 0x3e/appli 8, appelant = branche roulant de SetScreenProperties (LR 0x04cd3db4), MIRR, et (1re page chargee app+0x5132b OU webkit creee app+0x510e8 == 2) -> show=true ; puis stwu + b 0x02712e94 [B2b 2026-12-06 : plus de Notice interdite apres Temperature / ouverture en roulant]"
+  },
+  {
+   "addr": "0x27e9040",
+   "orig": "81610000",
+   "new": "480a0b20",
+   "comment": "C_HMI_BT_APP_BASE::HandleMessageForProfileConnection : épilogue « lwz r11,0(r1) » -> b P3 (Internet BT auto quand HFP/A2DP arrive) [B4a 2026-12-06]"
+  },
+  {
+   "addr": "0x2889b60",
+   "orig": "392998407d2903a64e8004217c601b78901f0008801f00082f800000419e0108381f000c7c0303783d200272392980b07d2903a64e800421381f000c7c0303783880000038a0000138c034bc3d2002713929dd0c7d2903a64e8004217c601b782f800000419e0050801f0008393f000c7c0303787d244b783d20026b3929e49c7d2903a64e8004217c601b782f800000419e00403d2003303869ac143d200103392946c87d2903a64cc631824e800421480000203d200330386990c03d200103392946c87d2903a64cc631824e800421381f000c7c0303783d20027139297d807d2903a64e800421",
+   "new": "813f00183d29000580690f4c2f830000419e0074813f0020800900002b800001419d00648803001b2f800000409e0058800300102f800001409e004c8003000c2f800003409e00403880000138a300303d80027f618cba447d8903a64e8004212f830000409e0020813f00183d29000580690f4c3d80027f618cfca87d8903a64e800421816100004bf5f45c000000003d200367812976e42f890000419e000c38000004b0090080386100083880000638a0004038c000013d800270618c7a847d8903a64e8004217fa3eb78388100083d80026a618ce49c7d8903a64e800421386100084bc0df20",
+   "comment": "(do_test_Rosace_status, zone libre) P3 @ 0x02889b60 : mgr=this+0x50f4c ; si prof<=1 (HFP/A2DP), mgr+0x1b==0, Internet(+0x10)==1, A2DP(+0xc)==3 : GetAddressConnectedToProfile(mgr,1,mgr+0x30)==0 -> ReconnectToInternetProfile(mgr) ; lwz r11,0(r1) ; b 0x027e9044. CAVE_E @ 0x02889bf0 : DesktopServices::m_instance+0x80 (position carrousel) = 4 ; CreateNotificationCommand(msg,6,0x40,1) ; SendMessage(r29,msg) ; addi r3,r1,8 ; b 0x02497b64 [B2a+B4b 2026-12-06]"
+  },
+  {
+   "addr": "0x228b0f8",
+   "orig": "807f020c",
+   "new": "485fec90",
+   "comment": "C_HMI_ClientDesktopFsm::ShowApplication : sortie normale « lwz r3,0x20c(r31) » -> b RA2 [B2a repli a2 2026-12-06b : retour au mirror après marche arrière]"
+  },
+  {
+   "addr": "0x2889d88",
+   "orig": "4cc631824e800421381f000c7c0303783d20027139297d807d2903a64e8004214800003c907f013883bf0138381f000c7c0303783d20027139297d807d2903a64e80042193bf0138807f01383d200031392934f07d2903a64e80042181610000800b00047c0803a683abfff483ebfffc",
+   "new": "3d2003788009d7006c004d492b805252409e0058801f00182f800006409e004c813f01fc800900002f800008409e003c9421fed0386100084be800f9386100083880000838a0003538c000164be7dcb1807f01f8388100084be246bd386100084be7fda138210130807f020c4ba01308",
+   "comment": "(do_test_Rosace_status, zone libre après H1'') RA2 : si MIRR ET ancien mode 0x18(r31) == 6 (sortie d'un écran Z9 : AVR/CityPark) ET appli montrée *(0x1fc(r31)) == 8 : SendMessage(FSM, CreateNotificationCommand(msg,8,0x35,0x16)) = ouverture du mirror comme EGG2 ; lwz r3,0x20c(r31) ; b 0x0228b0fc [B2a repli a2 2026-12-06b]"
+  },
+  {
+   "addr": "02889c48",
+   "orig": "4800003c907f013883bf0138381f000c7c0303783d20027139297d807d2903a64e80042193bf0138807f01383d200031392934f07d2903a64e80042181610000800b00047c0803a683abfff4",
+   "new": "7d8802a63d6004c9616b5ad47f8c5800409e0034818100343d6004cb616b17e47f8c5800409e00203d600378818bd7003d604d49616b52527f8c5800409e00084e8000209421ffd04be4adac",
+   "comment": "ST (do_test_Rosace_update, zone libre) : MENU_MGR::RefreshCurrentMenuScreen appelé par le cas 0xaf3 (état de conduite) écran 0x3e avec MIRR -> retour sans rafraîchir (plus de rechargement du mirror aux arrêts)"
+  },
+  {
+   "addr": "026d4a38",
+   "orig": "9421ffd0",
+   "new": "481b5210",
+   "comment": "ST : C_HMI_MENU_MGR::RefreshCurrentMenuScreen, 1re instruction -> b ST"
+  }
+ ]
+}

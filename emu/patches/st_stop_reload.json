@@ -1,0 +1,14 @@
+[
+ {
+  "addr": "02889c48",
+  "orig": "4800003c907f013883bf0138381f000c7c0303783d20027139297d807d2903a64e80042193bf0138807f01383d200031392934f07d2903a64e80042181610000800b00047c0803a683abfff4",
+  "new": "7d8802a63d6004c9616b5ad47f8c5800409e0034818100343d6004cb616b17e47f8c5800409e00203d600378818bd7003d604d49616b52527f8c5800409e00084e8000209421ffd04be4adac",
+  "comment": "ST (do_test_Rosace_update, zone libre) : MENU_MGR::RefreshCurrentMenuScreen appelé par le cas 0xaf3 (état de conduite) écran 0x3e avec MIRR -> retour sans rafraîchir (plus de rechargement du mirror aux arrêts)"
+ },
+ {
+  "addr": "026d4a38",
+  "orig": "9421ffd0",
+  "new": "481b5210",
+  "comment": "ST : C_HMI_MENU_MGR::RefreshCurrentMenuScreen, 1re instruction -> b ST"
+ }
+]
