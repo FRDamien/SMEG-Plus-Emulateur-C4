@@ -20,14 +20,14 @@ import rikka.shizuku.Shizuku;
 
 /**
  * Mode « Waze 800x480 (Shizuku) » : pas de MediaProjection. Un service shell (VdService, dans un
- * processus app_process lancé par Shizuku via VdStarter, binder remis par VdProvider) crée un écran virtuel 800x526 à 160 dpi, y lance Waze en plein écran et renvoie les
- * 480 lignes du haut en JPEG. Ce service-ci (processus de l'appli) les sert en HTTP (port 8080)
+ * processus app_process lancé par Shizuku via VdStarter, binder remis par VdProvider) crée un écran virtuel 800x480 à 160 dpi (sans barre de navigation), y lance Waze en plein écran et
+ * renvoie les images en JPEG. Ce service-ci (processus de l'appli) les sert en HTTP (port 8080)
  * et route le tactile vers l'écran virtuel.
  */
 public class WazeService extends Service {
     static final String ACTION_STOP = "fr.smeg.mirror.STOP_WAZE";
     static final String COMPONENT = "com.waze/.FreeMapAppActivity";
-    static final int VD_W = 800, VD_H = 526, VD_DPI = 160, CROP_H = 480;
+    static final int VD_W = 800, VD_H = 480, VD_DPI = 160, CROP_H = 480;   // écran sans barre de navigation (mode bureau forcé coupé, voir VdEngine) : rien à rogner
     /** Réglages figés (retour essai voiture 06/12) : port 8080 (URL du patch SMEG), JPEG qualité 50. */
     static final int PORT = 8080, QUALITY = 50;
     static final String TAG = "SmegMirror";

@@ -31,8 +31,9 @@ import java.nio.ByteBuffer;
  * en plein écran, images JPEG rognées, injection d'entrées (si le système l'autorise).
  *
  * Reprend la recette validée avec scrcpy 5.0.1 :
- *   --new-display=800x526/160 --no-vd-system-decorations --crop=800:480:0:0
- * (HyperOS ajoute une barre de navigation de 47 px en bas de l'écran virtuel : on la rogne.)
+ *   --new-display=800x480/160 --no-vd-system-decorations
+ * Sans barre de navigation, donc rien à rogner : voir noDesktopDecors() (avant le 07/12 : 800x526
+ * rogné à 480, et Waze en navigation perdait sa barre d'heure d'arrivée).
  * Drapeaux de l'écran virtuel : ceux de scrcpy NewDisplayCapture (Apache 2.0), SANS
  * DESTROY_CONTENT_ON_REMOVAL : à l'arrêt, l'appli revient sur l'écran du téléphone.
  */
@@ -97,6 +98,11 @@ final class VdEngine {
             flags |= F_TRUSTED | F_OWN_DISPLAY_GROUP | F_ALWAYS_UNLOCKED | F_TOUCH_FEEDBACK_DISABLED;
             if (Build.VERSION.SDK_INT >= 34) flags |= F_OWN_FOCUS | F_DEVICE_DISPLAY_GROUP;
         }
+        // Banc d'essai (VdMain) : SMEG_VD_DROP=<masque hexa> retire des drapeaux (essais barre de navigation).
+        String drop = System.getenv("SMEG_VD_DROP");
+        if (drop != null && drop.length() > 0) flags &= ~Integer.parseInt(drop, 16);
+        Log.i(TAG, "drapeaux écran virtuel = 0x" + Integer.toHexString(flags));
+        noDesktopDecors();
         Constructor<DisplayManager> c = DisplayManager.class.getDeclaredConstructor(Context.class);
         c.setAccessible(true);
         DisplayManager dm = c.newInstance(ctx);
@@ -142,6 +148,7 @@ final class VdEngine {
             Log.i(TAG, "fermeture : " + exec("am", "force-stop", comp.substring(0, comp.indexOf('/'))));
         }
         if (vd != null) { vd.release(); vd = null; }
+        restoreDesktopDecors();
         synchronized (lock) {
             if (reader != null) { reader.close(); reader = null; }
         }
@@ -309,6 +316,32 @@ final class VdEngine {
     }
 
     // ------------------------------------------------------------------ outils
+
+    /**
+     * Option de développeur « Forcer le mode bureau » (force_desktop_mode_on_external_displays) :
+     * active, Android pose une barre de navigation (47 px) sur tout écran virtuel de confiance, et Waze
+     * cache sa barre d'heure d'arrivée dessous ou la fait passer hors cadre (essai du 07/12). On la
+     * coupe pendant le mirror (lue par Android à la création de l'écran) et on la rétablit à l'arrêt.
+     * F_TRUSTED reste indispensable : sans lui, Android refuse que Waze ouvre sa propre activité
+     * principale sur l'écran (« Not allow to launch com.waze/.MainActivity on display »).
+     */
+    private static final String DESKTOP = "force_desktop_mode_on_external_displays";
+    private String desktopBefore;
+
+    private void noDesktopDecors() {
+        String v = exec("settings", "get", "global", DESKTOP);
+        v = v.substring(v.indexOf(':') + 1).trim();
+        if ("1".equals(v)) {
+            desktopBefore = v;
+            Log.i(TAG, "mode bureau forcé coupé pendant le mirror : " + exec("settings", "put", "global", DESKTOP, "0"));
+        }
+    }
+
+    private void restoreDesktopDecors() {
+        if (desktopBefore == null) return;
+        Log.i(TAG, "mode bureau forcé rétabli : " + exec("settings", "put", "global", DESKTOP, desktopBefore));
+        desktopBefore = null;
+    }
 
     static String exec(String... cmd) {
         try {
