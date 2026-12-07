@@ -93,29 +93,66 @@ final class HttpServer {
 
     // ------------------------------------------------------------------ requête
 
+    /**
+     * Connexion persistante (HTTP/1.1 keep-alive), DÉSACTIVÉE : essai QEMU du 07/12, le navigateur du
+     * SMEG demande « keep-alive » mais ferme quand même la connexion après chaque image (aucun gain),
+     * et la page mettait parfois 16 s à finir de charger (écran noir). Le code reste pour d'autres clients.
+     */
+    static final boolean KEEP_ALIVE = false;
+
+    /** Après chaque chargement de la page, les en-têtes des 3 premières demandes d'image vont au journal. */
+    private volatile int hdrLog, closeLog;
+
+    private static final ThreadLocal<boolean[]> KEEP = new ThreadLocal<boolean[]>() {
+        @Override protected boolean[] initialValue() { return new boolean[1]; }
+    };
+
     private void handle(Socket c) throws IOException {
         c.setSoTimeout(15000);
         c.setTcpNoDelay(true);
         InputStream in = new BufferedInputStream(c.getInputStream());
+        OutputStream out = c.getOutputStream();
+        String ip = c.getInetAddress() == null ? "?" : c.getInetAddress().getHostAddress();
+        synchronized (snapLock) { newConns++; }
+        int served = 0;
+        String why = "le client a fermé ou ne garde pas la connexion";
+        try {
+            while (running && served < 10000 && handleOne(c, in, out, ip)) served++;
+        } catch (java.net.SocketTimeoutException e) {
+            why = "inactive 15 s";
+        } catch (IOException e) {
+            why = "erreur : " + e.getMessage();
+            throw e;
+        } finally {
+            KEEP.get()[0] = false;
+            if (closeLog > 0) { closeLog--; src.log("connexion de " + ip + " terminée après " + (served + 1) + " requête(s) : " + why); }
+        }
+    }
+
+    /** Traite une requête ; renvoie true si la connexion peut servir la suivante. */
+    private boolean handleOne(Socket c, InputStream in, OutputStream out, String ip) throws IOException {
         String line = readLine(in);
-        if (line == null) return;
-        String h, ua = "";   // en-têtes : seul User-Agent est lu
+        if (line != null && line.length() == 0) line = readLine(in);   // ligne vide résiduelle entre deux requêtes
+        if (line == null) return false;
+        String h, ua = "", conn = "";   // en-têtes : User-Agent et Connection
         int n = 0;
         while ((h = readLine(in)) != null && h.length() > 0 && ++n < 100) {
             if (h.regionMatches(true, 0, "User-Agent:", 0, 11)) ua = h.substring(11).trim();
+            else if (h.regionMatches(true, 0, "Connection:", 0, 11)) conn = h.substring(11).trim().toLowerCase(java.util.Locale.ROOT);
         }
 
         String[] parts = line.split(" ");
-        OutputStream out = c.getOutputStream();
-        if (parts.length < 2) { simple(out, 400, "text/plain", "Bad Request"); return; }
+        boolean http11 = parts.length > 2 && parts[2].endsWith("/1.1");
+        boolean keep = KEEP_ALIVE && (http11 ? !conn.contains("close") : conn.contains("keep-alive"));
+        KEEP.get()[0] = keep;
+        if (parts.length < 2) { KEEP.get()[0] = false; simple(out, 400, "text/plain", "Bad Request"); return false; }
         boolean head = "HEAD".equals(parts[0]);
-        if (!head && !"GET".equals(parts[0])) { simple(out, 405, "text/plain", "Method Not Allowed"); return; }
+        if (!head && !"GET".equals(parts[0])) { KEEP.get()[0] = false; simple(out, 405, "text/plain", "Method Not Allowed"); return false; }
         String target = parts[1];
         String path = target, query = "";
         int q = target.indexOf('?');
         if (q >= 0) { path = target.substring(0, q); query = target.substring(q + 1); }
         Map<String, String> params = parseQuery(query);
-        String ip = c.getInetAddress() == null ? "?" : c.getInetAddress().getHostAddress();
 
         if ("/".equals(path) || "/index.html".equals(path)) {
             String mode = params.get("mode");
@@ -126,11 +163,17 @@ final class HttpServer {
             boolean smeg = ua.contains("%Platform%") || ua.contains("%WebKitVersion%") || ua.contains("QtWebKit");
             if (mode == null) mode = src.pageJpeg() || smeg ? "jpeg" : "auto";
             src.log("page « / » (mode " + mode + ") demandée par " + ip + " [" + ua + "]");
+            hdrLog = 3;
+            closeLog = 6;
+            // La page elle-même en HTTP/1.0 sans connexion gardée (comme avant le 07/12) : seules les images en profitent.
+            keep = false; KEEP.get()[0] = false;
             byte[] page = Page.html(mode, src.fps(), src.showFps()).getBytes("UTF-8");
             send(out, 200, "text/html; charset=utf-8", head ? null : page, page.length);
         } else if ("/stream.mjpg".equals(path)) {
-            if (head) { send(out, 200, "multipart/x-mixed-replace; boundary=" + BOUNDARY, null, -1); return; }
+            KEEP.get()[0] = false;
+            if (head) { send(out, 200, "multipart/x-mixed-replace; boundary=" + BOUNDARY, null, -1); return false; }
             stream(c, out, ip);
+            return false;
         } else if ("/stats.js".equals(path)) {
             boolean mine;
             synchronized (streamByIp) { mine = streamByIp.containsKey(ip); }
@@ -139,6 +182,8 @@ final class HttpServer {
         } else if ("/stats".equals(path)) {
             simple(out, 200, "text/plain", stats() + "\n");
         } else if ("/snapshot.jpg".equals(path)) {
+            if (hdrLog > 0) { hdrLog--; src.log("requête image : « " + line + " », Connection: « " + conn + " » -> "
+                    + (keep ? "connexion gardée" : "connexion fermée")); }
             snapshot(out, ip, "1".equals(params.get("wait")), head);
         } else if ("/input".equals(path)) {
             String r = src.input(params.get("t") == null ? "" : params.get("t"),
@@ -149,6 +194,7 @@ final class HttpServer {
         } else {
             simple(out, 404, "text/plain", "Not Found");
         }
+        return keep;
     }
 
     private void snapshot(OutputStream out, String ip, boolean waitNew, boolean head) throws IOException {
@@ -159,8 +205,27 @@ final class HttpServer {
         Long prev;
         synchronized (lastSentByIp) { prev = lastSentByIp.get(ip); }
         FrameSource.Frame f;
-        if (waitNew && prev != null && prev >= cur) {
-            f = waitWithDemand(prev, 5000);          // écran inchangé : on attend un changement
+        if (waitNew) {
+            // La page garde deux demandes en route : chaque image est RÉSERVÉE pour l'adresse avant
+            // l'envoi, et la demande suivante attend une image plus récente (pas deux fois la même).
+            long end = t0 + 5000;
+            while (true) {
+                Long p;
+                synchronized (lastSentByIp) { p = lastSentByIp.get(ip); }
+                long after = p == null ? 0 : p;
+                if (src.currentFrameNo() > after && !src.hasPending()) f = src.waitFrame(-1, 0);
+                else f = waitWithDemand(after, Math.max(1, end - System.currentTimeMillis()));
+                boolean taken = false;
+                synchronized (lastSentByIp) {
+                    Long q = lastSentByIp.get(ip);
+                    if (f != null && (q == null || f.no > q)) {
+                        if (lastSentByIp.size() > 64) lastSentByIp.clear();
+                        lastSentByIp.put(ip, f.no);
+                        taken = true;
+                    }
+                }
+                if (taken || System.currentTimeMillis() >= end) break;
+            }
         } else if (cur == 0 || src.hasPending()) {
             f = waitWithDemand(cur, 1500);           // une image plus récente est en cours d'encodage
         } else {
@@ -168,7 +233,7 @@ final class HttpServer {
         }
         if (f == null) { simple(out, 503, "text/plain", "Pas encore d'image"); return; }
         boolean fresh = prev == null || f.no > prev;
-        synchronized (lastSentByIp) {
+        if (!waitNew) synchronized (lastSentByIp) {
             if (lastSentByIp.size() > 64) lastSentByIp.clear();
             lastSentByIp.put(ip, f.no);
         }
@@ -181,13 +246,14 @@ final class HttpServer {
     // ------------------------------------------------------------------ journal des images (essais en voiture)
 
     private final Object snapLock = new Object();
-    private long lastSnapEnd, sumStart, nSnap, sumBytes, sumWait, sumSend, maxSend;
+    private long lastSnapEnd, sumStart, nSnap, sumBytes, sumWait, sumSend, maxSend, newConns, sumGap, nGap;
 
     /** Trou de plus de 2,5 s entre deux demandes d'image : le SMEG ne demande plus rien (écran noir ?). */
     private void noteGap(long now, String ip) {
         long gap;
         synchronized (snapLock) { gap = lastSnapEnd > 0 ? now - lastSnapEnd : 0; }
         if (gap > 2500) src.log("aucune image demandée par " + ip + " pendant " + gap / 100 / 10.0 + " s");
+        else if (gap > 0) synchronized (snapLock) { sumGap += gap; nGap++; }
     }
 
     /** Bilan toutes les 30 s : images/s, taille moyenne, débit, attente d'une image neuve, durée d'envoi. */
@@ -202,10 +268,12 @@ final class HttpServer {
             long dt = now - sumStart;
             if (dt >= 30000) {
                 line = String.format(java.util.Locale.ROOT,
-                        "bilan %d s : %.2f i/s, %d Ko/image, %.1f Ko/s, attente image %d ms, envoi %d ms (max %d)",
+                        "bilan %d s : %.2f i/s, %d Ko/image, %.1f Ko/s, attente image %d ms, envoi %d ms (max %d), "
+                        + "fin d'envoi -> demande suivante %d ms, connexions neuves %d",
                         dt / 1000, nSnap * 1000.0 / dt, sumBytes / nSnap / 1024, sumBytes / 1.024 / dt,
-                        sumWait / nSnap, sumSend / nSnap, maxSend);
+                        sumWait / nSnap, sumSend / nSnap, maxSend, nGap > 0 ? sumGap / nGap : -1, newConns);
                 sumStart = now; nSnap = 0; sumBytes = 0; sumWait = 0; sumSend = 0; maxSend = 0;
+                newConns = 0; sumGap = 0; nGap = 0;
             }
         }
         if (line != null) src.log(line);
@@ -317,11 +385,12 @@ final class HttpServer {
 
     private static void send(OutputStream out, int code, String type, byte[] body, int len) throws IOException {
         StringBuilder sb = new StringBuilder();
-        sb.append("HTTP/1.0 ").append(code).append(' ').append(reason(code)).append("\r\n");
+        boolean keep = KEEP.get()[0];
+        sb.append(keep ? "HTTP/1.1 " : "HTTP/1.0 ").append(code).append(' ').append(reason(code)).append("\r\n");
         sb.append("Content-Type: ").append(type).append("\r\n");
         if (len >= 0) sb.append("Content-Length: ").append(len).append("\r\n");
         sb.append("Cache-Control: no-cache, no-store, must-revalidate\r\nPragma: no-cache\r\nExpires: 0\r\n");
-        sb.append("Connection: close\r\n\r\n");
+        sb.append(keep ? "Connection: keep-alive\r\n\r\n" : "Connection: close\r\n\r\n");
         out.write(sb.toString().getBytes("ISO-8859-1"));
         if (body != null) out.write(body);
         out.flush();

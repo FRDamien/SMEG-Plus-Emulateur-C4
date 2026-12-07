@@ -66,7 +66,7 @@ final class VdEngine {
     private long lastEncodeAt;
     private boolean running;
     private Thread encoder;
-    private int w, h, cropH, quality = 60, fps = 10;
+    private int w, h, cropH, quality = 60, fps = 10, outW = 800;
     private volatile int displayId = -1;
     private volatile String launchResult = "";
     private Bitmap raw, out;
@@ -79,11 +79,13 @@ final class VdEngine {
      * Crée l'écran virtuel w x h à dpi, y lance component (« paquet/.Activite ») en plein écran.
      * Renvoie l'identifiant de l'écran, ou lève une exception avec le message d'erreur.
      */
-    int start(int w, int h, int dpi, int cropH, int quality, int fps, String component) throws Exception {
+    /** outW : largeur de l'image JPEG envoyée (réduite à l'échelle si < w ; le SMEG l'agrandit). */
+    int start(int w, int h, int dpi, int cropH, int quality, int fps, String component, int outW) throws Exception {
         synchronized (lock) {
             if (running) return displayId;
             this.w = w; this.h = h; this.cropH = Math.min(cropH, h);
             this.quality = quality; this.fps = Math.max(1, fps);
+            this.outW = outW <= 0 || outW > w ? w : outW;
             running = true;
         }
         Context ctx = ShellEnv.context();
@@ -196,6 +198,8 @@ final class VdEngine {
     }
 
     /** RGBA -> Bitmap, puis garde les cropH lignes du haut (retire la barre de navigation HyperOS). */
+    private static final android.graphics.Paint FILTER = new android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG);
+
     private Bitmap copyPending() {
         try {
             Image img = pending;
@@ -215,9 +219,13 @@ final class VdEngine {
                 raw.copyPixelsFromBuffer(buf);
             }
             int oh = Math.min(cropH, ih);
-            if (out == null || out.getWidth() != iw || out.getHeight() != oh)
-                out = Bitmap.createBitmap(iw, oh, Bitmap.Config.ARGB_8888);
-            new Canvas(out).drawBitmap(raw, new Rect(0, 0, iw, oh), new Rect(0, 0, iw, oh), null);
+            // Réduction facultative (outW < largeur) : moins d'octets sur le Bluetooth et moins de
+            // pixels à décoder pour le SMEG, qui agrandit l'image à la taille de son écran.
+            int ow = Math.min(outW, iw), ooh = Math.round(oh * (float) ow / iw);
+            if (out == null || out.getWidth() != ow || out.getHeight() != ooh)
+                out = Bitmap.createBitmap(ow, ooh, Bitmap.Config.ARGB_8888);
+            new Canvas(out).drawBitmap(raw, new Rect(0, 0, iw, oh), new Rect(0, 0, ow, ooh),
+                    ow == iw ? null : FILTER);
             return out;
         } catch (Exception e) {
             Log.w(TAG, "copie image : " + e);

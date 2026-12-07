@@ -29,7 +29,7 @@ public class MainActivity extends Activity {
     static final String PREFS = "smegmirror";
 
     private SharedPreferences sp;
-    private EditText fps;
+    private EditText fps, quality, outW;
     private CheckBox jpegPage, showFps;
     private TextView status, ips, touch, shizuku;
     private static final int REQ_SHIZUKU = 7;
@@ -64,6 +64,8 @@ public class MainActivity extends Activity {
         col.addView(perm);
 
         fps = field(col, "Images par seconde max (1-30)", sp.getInt("fps", 10));
+        quality = field(col, "Qualité JPEG (20-90 ; moins = images plus légères)", sp.getInt("quality", WazeService.QUALITY));
+        outW = field(col, "Largeur de l'image envoyée (400-800 px ; moins = plus léger, un peu flou)", sp.getInt("out_w", WazeService.OUT_W));
         jpegPage = new CheckBox(this);
         jpegPage.setText("Page « / » en mode JPEG (repli si le MJPEG ne s'affiche pas)");
         jpegPage.setChecked(sp.getBoolean("jpeg_page", false));
@@ -166,7 +168,10 @@ public class MainActivity extends Activity {
         if (WazeService.instance != null) { refresh(); return; }
         int f = clampParse(fps, 10, 1, 30);
         fps.setText(String.valueOf(f));
-        sp.edit().putInt("fps", f)
+        int q = clampParse(quality, WazeService.QUALITY, 20, 90), w = clampParse(outW, WazeService.OUT_W, 400, 800);
+        quality.setText(String.valueOf(q));
+        outW.setText(String.valueOf(w));
+        sp.edit().putInt("fps", f).putInt("quality", q).putInt("out_w", w)
                 .putBoolean("jpeg_page", jpegPage.isChecked())
                 .putBoolean("show_fps", showFps.isChecked()).apply();
         // Le service shell (Shizuku) crée l'écran virtuel et y lance Waze.

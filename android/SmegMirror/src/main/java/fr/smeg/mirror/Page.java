@@ -7,7 +7,7 @@ package fr.smeg.mirror;
  *  - mode "mjpeg" : <img src="/stream.mjpg">.
  *  - mode "auto"  : comme mjpeg, mais si au bout de 6 s l'image n'a aucune taille (navigateur qui
  *                   ne sait pas lire le MJPEG), bascule sur "/?mode=jpeg".
- *  - mode "jpeg"  : deux <img> en alternance qui rechargent /snapshot.jpg?wait=1 (pas de clignotement).
+ *  - mode "jpeg"  : trois <img> (une affichée, deux en chargement) qui rechargent /snapshot.jpg?wait=1.
  *
  * Dans les trois modes : contrôle tactile. mousedown/mouseup sur l'image -> /input?t=tap ou
  * t=swipe (coordonnées dans le repère de l'image 800x480), envoyé par new Image().src ;
@@ -24,7 +24,6 @@ final class Page {
     static String html(String mode, int fps, boolean showFps) {
         boolean jpeg = "jpeg".equals(mode);
         boolean auto = "auto".equals(mode);
-        int period = 1000 / Math.max(1, fps);
         StringBuilder s = new StringBuilder(8192);
         s.append("<!DOCTYPE HTML PUBLIC \"-//W3C//DTD HTML 4.01//EN\">\n")
          .append("<html><head>\n")
@@ -42,7 +41,8 @@ final class Page {
          .append("<body><table cellspacing=\"0\" cellpadding=\"0\"><tr><td>");
         if (jpeg) {
             s.append("<img id=\"a\" src=\"/snapshot.jpg?n=0\" alt=\"\">")
-             .append("<img id=\"b\" src=\"\" alt=\"\" style=\"display:none\">");
+             .append("<img id=\"b\" src=\"\" alt=\"\" style=\"display:none\">")
+             .append("<img id=\"c\" src=\"\" alt=\"\" style=\"display:none\">");
         } else {
             s.append("<img id=\"a\" src=\"/stream.mjpg\" alt=\"\">");
         }
@@ -61,28 +61,45 @@ final class Page {
          .append(" im.style.maxWidth='none';im.style.maxHeight='none';\n")
          .append("}\n");
         if (jpeg) {
-            s.append("var imgs=[document.getElementById('a'),document.getElementById('b')];\n")
-             .append("var cur=0,n=0,watchdog=null,PERIOD=").append(period).append(";\n")
-             .append("function vis(){return imgs[cur];}\n")
-             .append("function arm(ms){if(watchdog){clearTimeout(watchdog);}watchdog=setTimeout(next,ms);}\n")
-             .append("function next(){\n")
-             .append(" var o=imgs[1-cur];\n")
-             .append(" o.onload=function(){\n")
-             .append("  var old=imgs[cur];fit(o);o.style.display='inline';old.style.display='none';\n")
-             .append("  old.onload=null;old.onerror=null;cur=1-cur;arm(PERIOD);\n")
-             .append(" };\n")
-             .append(" o.onerror=function(){arm(1000);};\n")
-             // 8 adresses qui tournent, et pas une nouvelle par image : le QtWebKit du SMEG garde
-             // en mémoire chaque image d'adresse différente (~8 Mo/s), ce qui déclenche l'alerte
-             // mémoire du SMEG (seuil 30 Mo) et un rechargement de l'écran toutes les ~14 s
-             // (essai QEMU du 07/12). L'image a et l'image b n'ont jamais la même adresse (pair/impair).
-             .append(" n=n+1;o.src='/snapshot.jpg?wait=1&k='+(n%8);\n")
-             .append(" arm(15000);\n")   // chien de garde : ni onload ni onerror
+            // Deux images toujours en route (3 balises : 1 affichée + 2 en chargement), sans pause :
+            // l'attente du Bluetooth et le décodage par le SMEG se chevauchent au lieu de s'additionner.
+            // Une image arrivée après une plus récente n'est pas affichée. 8 adresses qui tournent, et
+            // pas une nouvelle par image : le QtWebKit du SMEG garde en mémoire chaque image d'adresse
+            // différente (~8 Mo/s), ce qui déclenchait son alerte mémoire et un rechargement toutes les
+            // ~14 s (essai QEMU du 07/12). Les 3 balises n'ont jamais la même adresse en même temps.
+            s.append("var imgs=[document.getElementById('a'),document.getElementById('b'),document.getElementById('c')];\n")
+             .append("var shown=0,shownSeq=0,n=0,seq=[0,0,0],busy=[false,false,false],lastOk=new Date().getTime();\n")
+             .append("function vis(){return imgs[shown];}\n")
+             .append("function load(i){\n")
+             .append(" var o=imgs[i];busy[i]=true;n=n+1;seq[i]=n;\n")
+             .append(" o.onload=function(){done(i,true);};o.onerror=function(){done(i,false);};\n")
+             .append(" o.src='/snapshot.jpg?wait=1&k='+(n%8);\n")
              .append("}\n")
-             .append("imgs[0].onload=function(){fit(imgs[0]);arm(PERIOD);};\n")
-             .append("imgs[0].onerror=function(){arm(1000);};\n")
-             .append("arm(3000);\n")
-             .append("window.onresize=function(){fit(imgs[cur]);};\n");
+             .append("function done(i,ok){\n")
+             .append(" var o=imgs[i];o.onload=null;o.onerror=null;busy[i]=false;\n")
+             .append(" if(ok){lastOk=new Date().getTime();\n")
+             .append("  if(seq[i]>shownSeq){fit(o);o.style.display='inline';\n")
+             .append("   if(shown!=i){imgs[shown].style.display='none';}shown=i;shownSeq=seq[i];}\n")
+             .append("  fill();\n")
+             .append(" }else{setTimeout(fill,1000);}\n")
+             .append("}\n")
+             .append("function fill(){\n")
+             .append(" var c=0,i;for(i=0;i<3;i++){if(busy[i]){c++;}}\n")
+             .append(" for(i=0;i<3&&c<2;i++){if(i!=shown&&!busy[i]){load(i);c++;}}\n")
+             .append("}\n")
+             // chien de garde : rien reçu depuis 15 s (ni onload ni onerror) -> on relance tout
+             .append("setInterval(function(){if(started&&new Date().getTime()-lastOk>15000){lastOk=new Date().getTime();\n")
+             .append(" var i;for(i=0;i<3;i++){imgs[i].onload=null;imgs[i].onerror=null;busy[i]=false;}fill();}},5000);\n")
+             // La boucle ne démarre qu'APRÈS la fin du chargement de la page : sinon il reste toujours
+             // une image en cours, la page ne finit jamais de charger et le SMEG garde la vue noire
+             // (il ne l'affiche qu'à la fin du chargement ; essai QEMU du 07/12). Qt ne déclare la page
+             // chargée qu'une fois TOUTES les images en cours finies : la boucle part 1 s après onload
+             // (avec 10 ms, Qt ne voyait jamais la fin, abandonnait au bout de 15 s : écran noir).
+             .append("var started=false;function go(){if(started){return;}started=true;lastOk=new Date().getTime();fill();}\n")
+             .append("imgs[0].onload=function(){fit(imgs[0]);};\n")
+             .append("window.onload=function(){setTimeout(go,1000);};\n")
+             .append("setTimeout(go,8000);\n")
+             .append("window.onresize=function(){fit(imgs[shown]);};\n");
         } else {
             s.append("var a=document.getElementById('a');\n")
              .append("function vis(){return a;}\n")
