@@ -99,9 +99,11 @@ final class HttpServer {
         InputStream in = new BufferedInputStream(c.getInputStream());
         String line = readLine(in);
         if (line == null) return;
-        String h;   // en-têtes ignorés
+        String h, ua = "";   // en-têtes : seul User-Agent est lu
         int n = 0;
-        while ((h = readLine(in)) != null && h.length() > 0 && ++n < 100) { }
+        while ((h = readLine(in)) != null && h.length() > 0 && ++n < 100) {
+            if (h.regionMatches(true, 0, "User-Agent:", 0, 11)) ua = h.substring(11).trim();
+        }
 
         String[] parts = line.split(" ");
         OutputStream out = c.getOutputStream();
@@ -117,8 +119,13 @@ final class HttpServer {
 
         if ("/".equals(path) || "/index.html".equals(path)) {
             String mode = params.get("mode");
-            if (mode == null) mode = src.pageJpeg() ? "jpeg" : "auto";
-            src.log("page « / » (mode " + mode + ") demandée par " + ip);
+            // Navigateur du SMEG (QtWebKit 4.x) : il n'affiche pas le MJPEG. Le mode auto le faisait
+            // basculer sur /?mode=jpeg au bout de 6 s, et ce changement d'adresse fait recharger la
+            // page par le SMEG toutes les 30 s (essai QEMU du 07/12) : on sert directement le JPEG.
+            // User-Agent du SMEG (relevé en QEMU) : modèle jamais rempli « Mozilla/5.0 (%Platform%; ...) AppleWebKit/%WebKitVersion% ».
+            boolean smeg = ua.contains("%Platform%") || ua.contains("%WebKitVersion%") || ua.contains("QtWebKit");
+            if (mode == null) mode = src.pageJpeg() || smeg ? "jpeg" : "auto";
+            src.log("page « / » (mode " + mode + ") demandée par " + ip + " [" + ua + "]");
             byte[] page = Page.html(mode, src.fps(), src.showFps()).getBytes("UTF-8");
             send(out, 200, "text/html; charset=utf-8", head ? null : page, page.length);
         } else if ("/stream.mjpg".equals(path)) {

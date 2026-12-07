@@ -72,7 +72,11 @@ final class Page {
              .append("  old.onload=null;old.onerror=null;cur=1-cur;arm(PERIOD);\n")
              .append(" };\n")
              .append(" o.onerror=function(){arm(1000);};\n")
-             .append(" n=n+1;o.src='/snapshot.jpg?wait=1&n='+n;\n")
+             // 8 adresses qui tournent, et pas une nouvelle par image : le QtWebKit du SMEG garde
+             // en mémoire chaque image d'adresse différente (~8 Mo/s), ce qui déclenche l'alerte
+             // mémoire du SMEG (seuil 30 Mo) et un rechargement de l'écran toutes les ~14 s
+             // (essai QEMU du 07/12). L'image a et l'image b n'ont jamais la même adresse (pair/impair).
+             .append(" n=n+1;o.src='/snapshot.jpg?wait=1&k='+(n%8);\n")
              .append(" arm(15000);\n")   // chien de garde : ni onload ni onerror
              .append("}\n")
              .append("imgs[0].onload=function(){fit(imgs[0]);arm(PERIOD);};\n")
@@ -130,11 +134,12 @@ final class Page {
          .append("var cnt=0,downX=-1,downY=-1,downT=0,lastMouseT=0;\n")
          .append("function now(){return new Date().getTime();}\n")
          .append("function send(q){cnt=cnt+1;var i=new Image();i.src='/input?'+q+'&n='+cnt;}\n")
-         // Position absolue de l'image (offsetLeft/offsetTop remontés le long des offsetParent).
+         // Position de l'image : centrée dans la fenêtre par la table (100 % x 100 %, cellule centrée).
+         // Pas d'offsetLeft : sous le QtWebKit du SMEG il renvoie une position fausse (essai QEMU
+         // du 07/12 : clic en (200,380) reçu en (-200,368)).
          .append("function box(){\n")
-         .append(" var im=vis(),l=0,t=0,o=im;\n")
-         .append(" while(o){l+=o.offsetLeft;t+=o.offsetTop;o=o.offsetParent;}\n")
-         .append(" return [l,t,im.offsetWidth||IW,im.offsetHeight||IH];\n")
+         .append(" var im=vis(),w=im.offsetWidth||IW,h=im.offsetHeight||IH;\n")
+         .append(" return [Math.floor((winW()-w)/2),Math.floor((winH()-h)/2),w,h];\n")
          .append("}\n")
          // Coordonnées de l'événement dans le repère de l'image 800x480 (conversion si l'image est
          // affichée à une autre taille).

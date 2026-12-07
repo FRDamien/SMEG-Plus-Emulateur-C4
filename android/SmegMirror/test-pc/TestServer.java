@@ -92,9 +92,9 @@ public class TestServer implements FrameSource {
                 r = "ok swipe " + Math.round(a[0]) + "," + Math.round(a[1]) + " -> " + Math.round(b[0]) + "," + Math.round(b[1]) + " " + ms + " ms";
             }
         } else r = "commande inconnue";
-        System.out.println("input " + t + " (" + x + "," + y + ") écran " + ECRAN + " : " + r);
+        System.out.println(new SimpleDateFormat("HH:mm:ss").format(new Date()) + " input " + t + " (" + x + "," + y + ") écran " + ECRAN + " : " + r);
         return r;
     }
     public boolean showFps() { return Boolean.getBoolean("fps"); }
-    public void log(String msg) { System.out.println("[log] " + msg); }
+    public void log(String msg) { System.out.println(new SimpleDateFormat("HH:mm:ss").format(new Date()) + " [log] " + msg); }
 }
