@@ -85,9 +85,9 @@ cd /c/SMEG
 # a) Décompresser l'application de l'autoradio (crée NAV/AppBin/f_BigQuick.bin.dec)
 py decompile_upg.py --bigquick
 
-# b) Appliquer les 24 patchs (le fichier les décrit tous, avec leurs octets d'origine)
+# b) Appliquer les 26 patchs (le fichier les décrit tous, avec leurs octets d'origine)
 cd repack
-py repack_smeg.py ../emu/patches/c4_complet_2026-12-04c.json out/SMEG_PLUS_UPG_complet.zip
+py repack_smeg.py ../emu/patches/c4_complet_2026-12-06.json out/SMEG_PLUS_UPG_complet.zip
 
 # c) Alléger le paquet pour la C4 Picasso, voix françaises seulement (≈ 155 Mo au lieu de 1,07 Go)
 py slim_c4.py out/SMEG_PLUS_UPG_complet.zip out/SMEG_PLUS_UPG_C4.zip --voix FrenchFr
@@ -163,19 +163,21 @@ Shizuku permet à SmegMirror de créer un **écran virtuel 800x480** où Waze to
 **Avant de partir, à l'arrêt :**
 
 1. Téléphone : partage Bluetooth activé, Shizuku démarré.
-2. SmegMirror : mode **« Waze 800x480 (Shizuku, écran virtuel) »** → **Démarrer**.
-3. Autoradio : **appui long sur la touche Internet** (ou **appui long sur le bouton du comodo**).
-   Waze apparaît en plein écran. L'adresse du téléphone est trouvée automatiquement.
-4. Vous pouvez rouler : **Waze reste affiché**.
+2. SmegMirror → **Démarrer** (l'appli ne fait plus que Waze, en 800x480).
+3. Autoradio : **appui court sur la touche Internet** (ou **appui long sur le bouton du comodo**).
+   Waze apparaît en plein écran. L'adresse du téléphone est trouvée automatiquement, et la connexion
+   Internet Bluetooth est demandée toute seule si elle manque.
+4. Vous pouvez rouler : **Waze reste affiché et s'ouvre aussi en roulant**, le tactile reste actif (pour le passager).
 
 **Pour sortir** : n'importe quelle touche de façade (Audio, Navigation, Réglages…).
 
 **À savoir :**
 
-- Waze ouvert **en roulant** reste bloqué (« Notice interdite en roulant ») jusqu'au prochain arrêt.
-  Ouvrez-le avant de partir.
+- Après une marche arrière (caméra), l'autoradio revient sur Waze.
 - La vraie notice (Réglages → Aide interactive) et le navigateur Internet gardent le blocage d'origine en roulant.
-- Appui court sur Internet : le navigateur normal (s'ouvre au relâchement de la touche).
+- **Appui long** sur Internet : la fenêtre d'origine (Citroën Multicity Connect).
+- SmegMirror coupe l'option de développeur **« Forcer le mode bureau »** pendant le mirror et la rétablit à l'arrêt :
+  sinon Android ajoute une barre de navigation à l'écran de Waze, qui perd sa barre d'heure d'arrivée.
 - Bouton du comodo, appui court : page suivante (Audio → Navigation → Internet → Voiture → Ventilation → Réglages → Téléphone).
   L'appui long ne remet plus le trajet à zéro : il ouvre Waze.
 - Musique en streaming Bluetooth + Waze en même temps : prévu par le firmware, **à confirmer en voiture**.
@@ -185,10 +187,11 @@ Shizuku permet à SmegMirror de créer un **écran virtuel 800x480** où Waze to
 
 | Problème | Solution |
 |---|---|
-| Écran noir ou « HTTP ERROR » à l'appui long | Partage Bluetooth activé ? SmegMirror « EN MARCHE » ? Internet coché dans les profils du téléphone sur l'autoradio ? |
+| Écran noir ou « HTTP ERROR » à l'ouverture de Waze | Partage Bluetooth activé ? SmegMirror « EN MARCHE » ? Internet coché dans les profils du téléphone sur l'autoradio ? |
 | SmegMirror : « Shizuku non démarré » | Le téléphone a redémarré : relancez Shizuku (§ 6.2, étape 4). |
 | Le tactile ne répond pas | Service d'accessibilité SmegMirror actif (§ 6.3) ? |
 | Coupures du son Bluetooth | Le profil de latence est agressif (0,8 s). Reconstruisez avec un profil moins agressif ou revenez à la clé ORIGINE. |
+| « Forcer le mode bureau » resté désactivé (SmegMirror tué de force) | Le réactiver dans les Options pour les développeurs. |
 | L'autoradio se comporte mal | Clé **ORIGINE** (§ 2), même procédure qu'au § 5. |
 
 ## 9. Ce qui est vérifié, et ce qui ne l'est pas
@@ -197,12 +200,15 @@ Shizuku permet à SmegMirror de créer un **écran virtuel 800x480** où Waze to
 |---|---|---|
 | Installation du paquet, contrôles, démarrage | ✅ | ✅ (versions précédentes) |
 | Latence Bluetooth réduite | ✅ (valeurs en mémoire) | ✅ profil 1,5 s ; profil 0,8 s à confirmer |
-| Mirror plein écran (appui long), sans croix | ✅ | ✅ affichage ; sans croix à confirmer |
+| Mirror plein écran (appui court Internet), sans croix | ✅ | ✅ affichage (appui long, 04c) ; sans croix à confirmer |
+| Appui long Internet → fenêtre d'origine | ✅ | à confirmer |
 | Adresse du téléphone automatique | ✅ (code) | à confirmer |
-| Mirror gardé en roulant (ouvert à l'arrêt) | ✅ (vitesse simulée) | à confirmer |
+| Mirror ouvert ET gardé en roulant, tactile en roulant | ✅ (vitesse simulée, essai en direct) | à confirmer |
+| Retour sur Waze après marche arrière | ✅ | à confirmer |
 | Comodo page suivante / appui long | ✅ | ✅ page suivante |
 | Internet au relâchement, reconnexion Internet auto | ✅ | à confirmer |
-| SmegMirror mode Waze 800x480 (Shizuku) | — | ✅ sur le téléphone ; en voiture à confirmer |
+| SmegMirror Waze 800x480 (Shizuku) | ✅ Waze réel affiché et piloté au tactile dans l'autoradio émulé (réseau USB) | ✅ sur le téléphone ; en voiture à confirmer |
+| Mémoire du navigateur de l'autoradio (plus de rechargement toutes les 14 s) | ✅ 30 min stables | à confirmer |
 
 Détails techniques : [docs/RESULTATS.md](RESULTATS.md), les plans `repack/*_plan.md` (un par patch) et
 [android/SmegMirror/README.md](../android/SmegMirror/README.md).

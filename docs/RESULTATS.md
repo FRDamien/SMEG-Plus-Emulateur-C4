@@ -3,6 +3,34 @@
 Toutes les images sont des **captures de l'émulateur** (QEMU, firmware SMEG+ 5.43.A.R2, profil Citroën C4 Picasso II). Il n'y a aucune photo de voiture. Le firmware n'est pas fourni : chacun utilise son propre paquet de mise à jour.
 
 
+## Paquet C4 du 2026-12-06 et essai « en direct » (2026-12-07)
+
+Retours de l'essai en voiture du week-end corrigés dans le paquet `c4_complet_2026-12-06.json` (26 patchs),
+validé dans l'émulateur (installation native complète, 14/14 modifications relues en mémoire) :
+
+| Point | Émulateur |
+|---|---|
+| Internet **court** → Waze (mirror) ; Internet **long** → fenêtre d'origine (Multicity Connect) | ✅ |
+| Mirror **ouvert en roulant** (vitesse simulée à 50 km/h), sans « Notice interdite en roulant » | ✅ |
+| Retour sur le mirror après une marche arrière | ✅ |
+| Connexion Internet Bluetooth demandée automatiquement | ✅ (code) |
+
+**Essai en direct** : l'émulateur a reçu une carte réseau USB CDC-EEM (`emu/wsl/dev-eem.c`, `qemu_usb_eem.patch`) ;
+l'application de l'autoradio la configure elle-même (`cdc0`, 192.168.0.1) comme le partage de connexion d'un téléphone.
+L'autoradio émulé affiche alors la page de SmegMirror, d'abord avec un faux téléphone (`test-pc/TestServer`), puis avec
+le vrai téléphone (relais par `adb forward`) : **Waze réel affiché et piloté au tactile, à l'arrêt et en roulant**.
+Détails : [emu/RESEAU_EEM.md](../emu/RESEAU_EEM.md).
+
+Problèmes trouvés grâce à cet essai, corrigés dans SmegMirror :
+
+| Problème (vu aussi en voiture) | Cause | Correction |
+|---|---|---|
+| Logo + message d'erreur, écran noir, appuis perdus | Le navigateur du SMEG gardait chaque image d'adresse unique (~8 Mo/s). Sous 30 Mo libres, `C_BCM_OOM::CheckFreeMemory` envoie l'alerte mémoire et l'écran est rechargé toutes les ~14 s | 8 adresses d'image qui tournent : mémoire stable 30 min |
+| Appuis sans effet | Sous ce QtWebKit, `offsetLeft` est faux : clics décalés de ~400 px | Position de l'image calculée par centrage |
+| Barre d'heure d'arrivée de Waze absente en navigation | « Forcer le mode bureau » ajoutait une barre de navigation à l'écran virtuel, rognée ; en navigation Waze y descendait sa barre | Écran 800x480 sans barre ni rognage |
+
+Reste à confirmer en voiture : tactile côté passager en roulant, absence de plantage, marche arrière.
+
 ## ✅ Test en voiture réelle (C4 Picasso II, 2026-12-04)
 
 Les paquets `SMEG_PLUS_UPG_C4_final` (2026-12-02) puis `SMEG_PLUS_UPG_C4_mirror` (2026-12-03) ont été installés

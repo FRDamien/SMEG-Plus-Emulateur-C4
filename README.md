@@ -27,6 +27,8 @@ Captures de l'émulateur : écran bleu de mise à jour, application après mise 
 | Profil C4 Picasso II | `emu/wsl/populate_c4.sh`, `launch_c4.sh` | Thèmes G7, skin GRAPHIC (101), marque Citroën, écran LCD combiné, page Voiture = conso + CHECK, antivol neutralisé (VIS 0xFF), français. |
 | Logo de démarrage de la marque | `emu/wsl/logo_citroen.sh` | Écrit le logo Citroën dans la NAND émulée par la fonction native du diagnostic (sinon logo Peugeot par défaut). |
 | Façade virtuelle C4 | `emu/wsl/c4_panel.py` | Touches Ventilation, Voiture, Audio, Navigation, Réglages, Internet, Téléphone, Source (codes relevés dans le firmware). |
+| Carte réseau USB émulée (CDC-EEM) | `emu/wsl/dev-eem.c`, `qemu_usb_eem.patch`, `brancher_eem.sh` | L'autoradio émulé voit un « téléphone » USB et joint SmegMirror (vrai téléphone ou faux) : essai en direct du mirror, tactile compris. Voir `emu/RESEAU_EEM.md`. |
+| Appli Android SmegMirror | `android/SmegMirror` | Waze dans un écran virtuel 800x480 (Shizuku), servi en JPEG à l'autoradio, contrôle tactile. |
 | Outils | `emu/wsl/*.sh`, `vxsh.py`, `qmp*.py` | Lancement, attente de l'IHM, capture d'écran stable, shell VxWorks par la console série, traces GDB. |
 | Notes | `RAPPORT_EMULATEUR_SMEG.md` | Démarche, statuts (Validé / Échec / Bloqué), trames CAN, clés `up_config`, adresses de fonctions. |
 

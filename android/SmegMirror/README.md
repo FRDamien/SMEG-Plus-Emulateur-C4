@@ -18,6 +18,17 @@ téléphone, joint par le partage de connexion Bluetooth.
 > **chien de garde** qui rouvre le flux après une coupure (partage Bluetooth coupé au
 > démarrage du moteur), et un journal logcat des connexions (`adb logcat -s SmegMirror`). Les
 > sections plus bas qui parlent de MediaProjection décrivent l'ancienne version.
+>
+> **Mise à jour du 2026-12-07 (essai « en direct » : autoradio émulé relié au téléphone par réseau USB)** :
+> (1) la page JPEG demandait une adresse d'image nouvelle à chaque image ; le navigateur du SMEG les
+> gardait toutes en mémoire (~8 Mo/s), déclenchait son alerte mémoire (moins de 30 Mo libres) et
+> rechargeait l'écran toutes les ~14 s (écran noir, page d'erreur). Elle tourne maintenant sur 8 adresses :
+> mémoire stable pendant 30 min. (2) Le navigateur du SMEG (QtWebKit, User-Agent reconnu) reçoit
+> directement la page JPEG. (3) Coordonnées tactiles exactes (`offsetLeft` est faux sous ce QtWebKit).
+> (4) Écran virtuel **800x480 sans barre de navigation ni rognage** : l'option de développeur
+> « Forcer le mode bureau » ajoutait une barre de 47 px, et en navigation Waze descendait sa barre
+> d'heure d'arrivée dans la zone rognée. L'appli coupe cette option pendant le mirror et la rétablit
+> à l'arrêt (voir `VdEngine.noDesktopDecors`).
 
 ## Origine et licence
 
@@ -206,8 +217,8 @@ l'écran. En partage Bluetooth, seul l'autoradio est connecté. **Arrêtez le se
 ## Mode « Waze 800x480 » (Shizuku, écran virtuel)
 
 Dans ce mode, l'appli ne capture pas l'écran du téléphone et n'utilise pas MediaProjection. Elle
-crée un **écran virtuel** de 800x526 à 160 dpi, y lance Waze en plein écran, puis sert les
-**480 lignes du haut** sur la même URL (port 8080, mêmes routes). L'écran du téléphone reste libre.
+crée un **écran virtuel** de 800x480 à 160 dpi, y lance Waze en plein écran, puis sert ses
+images sur la même URL (port 8080, mêmes routes). (Avant le 2026-12-07 : 800x526 rogné à 480 lignes.) L'écran du téléphone reste libre.
 
 Créer un écran virtuel « de confiance » et y lancer une autre appli demande les droits du shell
 (uid 2000). Ces droits viennent de **Shizuku**.
@@ -219,9 +230,9 @@ Appli SmegMirror (uid de l'appli)                Processus shell (uid 2000, lanc
   MainActivity : choix du mode, bouton Shizuku     VdStarter (app_process, comme scrcpy)
   WazeService (premier plan, verrou de veille)       -> VdService (Binder fait main)
     HttpServer :8080  <- VdFrameSource  <-binder--      -> VdEngine : DisplayManager caché,
-    /input -> TouchService.setDisplayId (a11y)             VirtualDisplay 800x526, ImageReader,
+    /input -> TouchService.setDisplayId (a11y)             VirtualDisplay 800x480, ImageReader,
            -> repli : injection shell                      « am start --display N --windowingMode 1 »,
-  VdProvider (fr.smeg.mirror.vd) <--- binder remis ---     rognage 480 lignes, JPEG, injection
+  VdProvider (fr.smeg.mirror.vd) <--- binder remis ---     JPEG, injection                   
 ```
 
 1. Au Démarrer, WazeService lance le serveur HTTP. Il appelle ensuite `Shizuku.newProcess`
