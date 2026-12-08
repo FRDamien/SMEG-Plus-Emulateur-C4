@@ -40,6 +40,31 @@ PAGE = {
     'iframe': '<iframe src="/stream.mjpg" width="800" height="480" frameborder="0" scrolling="no"></iframe>',
     'object': '<object data="/stream.mjpg" type="image/jpeg" width="800" height="480"></object>',
     'jpeg': '<img src="/snapshot.jpg" width="800" height="480">',
+    # Capacités du navigateur : canvas, getImageData/putImageData, drawImage partiel, XHR ; vitesses mesurées
+    # dans le SMEG puis renvoyées par new Image().src = /report?... (journal du serveur).
+    'canvas': """<canvas id="c" width="800" height="480"></canvas><script>
+function rep(k,v){new Image().src='/report?'+k+'='+encodeURIComponent(v)+'&r='+Math.random();}
+var c=document.getElementById('c'),x=null;
+try{x=c.getContext('2d');rep('ctx2d',x?'oui':'non');}catch(e){rep('ctx2d','erreur '+e);}
+rep('xhr',typeof XMLHttpRequest);
+if(x){
+ var t=new Date().getTime(),i,j;
+ for(i=0;i<80;i++)for(j=0;j<48;j++){x.fillStyle='rgb('+(i*3)+','+(j*5)+',90)';x.fillRect(i*10,j*10,10,10);}
+ rep('fillRect_3840_ms',new Date().getTime()-t);
+ try{t=new Date().getTime();var d=x.getImageData(0,0,800,480);rep('getImageData_ms',new Date().getTime()-t);
+  t=new Date().getTime();var a=d.data,n=a.length;for(i=0;i<n;i+=4){a[i]=i&255;a[i+1]=128;a[i+2]=(i>>8)&255;}
+  rep('boucle_pixels_ms',new Date().getTime()-t);
+  t=new Date().getTime();x.putImageData(d,0,0);rep('putImageData_ms',new Date().getTime()-t);}
+ catch(e){rep('imagedata','erreur '+e);}
+ var im=new Image();im.onload=function(){try{var t=new Date().getTime(),k;
+   for(k=0;k<20;k++)x.drawImage(im,(k%5)*160,Math.floor(k/5)*120,160,120,(k%5)*160,Math.floor(k/5)*120,160,120);
+   rep('drawImage_20tuiles_ms',new Date().getTime()-t);}catch(e){rep('drawImage','erreur '+e);}
+   try{var r=new XMLHttpRequest();var t2=new Date().getTime();r.open('GET','/snapshot.jpg?xhr=1',true);
+    r.onreadystatechange=function(){if(r.readyState==4)rep('xhr_ms_status',(new Date().getTime()-t2)+'/'+r.status+'/'+(r.responseText?r.responseText.length:0));};r.send(null);}
+   catch(e){rep('xhr','erreur '+e);}};
+ im.src='/snapshot.jpg?c=1';
+}
+</script>""",
 }
 
 
@@ -71,6 +96,9 @@ def handle(c, a):
         log(a[0], line, ua[0].decode('latin1')[:60] if ua else '')
         if path.startswith('/stream.mjpg'):
             stream(c, path)
+        elif path.startswith('/report'):
+            log('RAPPORT', path)
+            c.sendall(b'HTTP/1.0 204 No Content' + bytes([13, 10]) + b'Content-Length: 0' + bytes([13, 10, 13, 10]))
         elif path.startswith('/snapshot.jpg'):
             j = frame(int(time.time()) % 1000)
             c.sendall(b'HTTP/1.0 200 OK\r\nContent-Type: image/jpeg\r\nContent-Length: %d\r\n\r\n' % len(j) + j)
