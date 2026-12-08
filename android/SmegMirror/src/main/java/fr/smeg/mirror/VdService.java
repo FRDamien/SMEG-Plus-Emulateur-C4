@@ -20,6 +20,7 @@ public class VdService extends Binder {
     static final int T_TOUCH = FIRST_CALL_TRANSACTION + 3;  // (t,x,y,x2,y2,ms) -> texte
     static final int T_KEY = FIRST_CALL_TRANSACTION + 4;    // (keycode) -> texte
     static final int T_STATUS = FIRST_CALL_TRANSACTION + 5; // -> texte
+    static final int T_TETHER = FIRST_CALL_TRANSACTION + 6; // -> texte (partage BT rallumé si besoin)
     /** Code imposé par Shizuku pour détruire le service (16777114 en AIDL, +1 en transaction). */
     static final int T_DESTROY = 16777115;
 
@@ -38,7 +39,7 @@ public class VdService extends Binder {
             System.exit(0);
             return true;
         }
-        if (code < T_START || code > T_STATUS) return super.onTransact(code, data, reply, flags);
+        if (code < T_START || code > T_TETHER) return super.onTransact(code, data, reply, flags);
         data.enforceInterface(DESCRIPTOR);
         switch (code) {
             case T_START: {
@@ -86,6 +87,10 @@ public class VdService extends Binder {
             case T_STATUS:
                 reply.writeNoException();
                 reply.writeString(engine.status() + " ; uid " + android.os.Process.myUid());
+                return true;
+            case T_TETHER:
+                reply.writeNoException();
+                reply.writeString(BtTether.ensure());
                 return true;
         }
         return false;

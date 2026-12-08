@@ -70,6 +70,17 @@ final class VdClient {
         finally { d.recycle(); r.recycle(); }
     }
 
+    /** Rallume le partage de connexion Bluetooth s'il est désactivé (processus shell). */
+    String tether() {
+        Parcel d = req(), r = Parcel.obtain();
+        try {
+            binder.transact(VdService.T_TETHER, d, r, 0);
+            r.readException();
+            return r.readString();
+        } catch (Exception e) { return "partage BT : erreur " + e; }
+        finally { d.recycle(); r.recycle(); }
+    }
+
     String status() {
         Parcel d = req(), r = Parcel.obtain();
         try {

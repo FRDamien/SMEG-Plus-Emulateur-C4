@@ -42,6 +42,7 @@ public class WazeService extends Service {
     private volatile int displayId = -1;
     private volatile String state = "démarrage";
     private volatile String lastInput = "aucune";
+    private volatile String tetherState = "partage BT : pas encore vérifié";
     private int port;
     private PowerManager.WakeLock wakeLock;
     private Process shellProc;
@@ -143,9 +144,30 @@ public class WazeService extends Service {
                     + q + ", Waze : " + r[1];
             Log.i(WazeService.TAG, state);
             Journal.log(state);
+            startTetherWatch(c);
         } catch (Exception e) {
             fail("création de l'écran virtuel : " + e.getMessage());
         }
+    }
+
+    /**
+     * Gardien du partage de connexion Bluetooth : toutes les 15 s, le service shell vérifie qu'il est
+     * actif et le rallume sinon (Android le désactive quand le Bluetooth est coupé puis rallumé ; le SMEG
+     * affiche alors « Echec de la connexion » puis « HTTP ERROR 0 »). Le journal ne garde que les changements.
+     */
+    private void startTetherWatch(final VdClient c) {
+        Thread t = new Thread(new Runnable() { public void run() {
+            String last = null;
+            while (instance == WazeService.this && client == c) {
+                String r = c.tether();
+                tetherState = r;
+                if (!r.equals(last) || r.contains("rallumé")) { Journal.log(r); Log.i(TAG, r); }
+                last = r;
+                try { Thread.sleep(15000); } catch (InterruptedException e) { return; }
+            }
+        }}, "bt-tether");
+        t.setDaemon(true);
+        t.start();
     }
 
     private void fail(String msg) {
@@ -194,7 +216,7 @@ public class WazeService extends Service {
     String status() {
         VdFrameSource s = source;
         HttpServer h = server;
-        return "Mode Waze 800x480 : " + state + "\n" + (h != null ? h.stats() + "\n" : "") + (s != null ? s.status() : "")
+        return "Mode Waze 800x480 : " + state + "\n" + tetherState + "\n" + (h != null ? h.stats() + "\n" : "") + (s != null ? s.status() : "")
                 + "\nDernière commande tactile : " + lastInput;
     }
 
