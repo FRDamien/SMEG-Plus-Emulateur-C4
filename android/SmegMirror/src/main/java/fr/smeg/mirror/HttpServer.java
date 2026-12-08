@@ -160,7 +160,10 @@ final class HttpServer {
             // basculer sur /?mode=jpeg au bout de 6 s, et ce changement d'adresse fait recharger la
             // page par le SMEG toutes les 30 s (essai QEMU du 07/12) : on sert directement le JPEG.
             // User-Agent du SMEG (relevé en QEMU) : modèle jamais rempli « Mozilla/5.0 (%Platform%; ...) AppleWebKit/%WebKitVersion% ».
-            boolean smeg = ua.contains("%Platform%") || ua.contains("%WebKitVersion%") || ua.contains("QtWebKit");
+            // Vrai SMEG (voiture, 08/12) : « Mozilla/5.0 (QtEmbedded;U;VxWorks;fr-FR) AppleWebKit/527+(KHTML, like
+            // Windows CE; IEMobile 6.12)Qt/4.5.2 » : non reconnu avant -> 6 à 9 s perdues en MJPEG à chaque ouverture.
+            boolean smeg = ua.contains("%Platform%") || ua.contains("%WebKitVersion%") || ua.contains("QtWebKit")
+                    || ua.contains("VxWorks") || ua.contains("QtEmbedded") || ua.contains("Qt/4.");
             if (mode == null) mode = src.pageJpeg() || smeg ? "jpeg" : "auto";
             src.log("page « / » (mode " + mode + ") demandée par " + ip + " [" + ua + "]");
             hdrLog = 3;
