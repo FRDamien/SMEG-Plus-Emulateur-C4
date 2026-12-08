@@ -1,0 +1,6 @@
+#!/sbin/openrc-run
+# Téléphone branché en USB sur le Pi (partage de connexion USB d'Android : RNDIS ou NCM) : demande une
+# adresse (DHCP) dès que l'interface apparaît. Le partage est rallumé côté téléphone par SmegMirror.
+description="DHCP sur le partage USB du téléphone"
+supervisor=supervise-daemon
+command=/etc/smeg/surveille-tel

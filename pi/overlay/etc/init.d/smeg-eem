@@ -1,0 +1,30 @@
+#!/sbin/openrc-run
+# Prise USB-C du Pi = carte réseau USB « EEM » pour le SMEG (seul réseau USB que son VxWorks connaît : usb2CdcEem).
+# Le SMEG se met en 192.168.0.1/30 tout seul et attend le « téléphone USB » en 192.168.0.2 (son pare-feu le prévoit).
+description="Gadget USB EEM vers le SMEG (192.168.0.2/30)"
+depend() { need localmount; after modules; }
+G=/sys/kernel/config/usb_gadget/smeg
+start() {
+	ebegin "Gadget EEM"
+	modprobe libcomposite || return 1
+	mountpoint -q /sys/kernel/config || mount -t configfs none /sys/kernel/config
+	if [ ! -d $G ]; then
+		mkdir -p $G && cd $G || return 1
+		echo 0x1d6b > idVendor; echo 0x0104 > idProduct; echo 0x0100 > bcdDevice; echo 0x0200 > bcdUSB
+		mkdir -p strings/0x409
+		echo smegpi > strings/0x409/serialnumber; echo SmegMirror > strings/0x409/manufacturer; echo "Pont Waze" > strings/0x409/product
+		mkdir -p configs/c.1/strings/0x409; echo EEM > configs/c.1/strings/0x409/configuration; echo 100 > configs/c.1/MaxPower
+		mkdir -p functions/eem.usb0
+		echo 02:53:4d:45:47:01 > functions/eem.usb0/dev_addr; echo 02:53:4d:45:47:02 > functions/eem.usb0/host_addr
+		ln -s functions/eem.usb0 configs/c.1/
+	fi
+	cd $G && [ -n "$(cat UDC)" ] || ls /sys/class/udc | head -1 > UDC
+	IF=$(cat $G/functions/eem.usb0/ifname)
+	ip addr flush dev $IF 2>/dev/null; ip addr add 192.168.0.2/30 dev $IF; ip link set $IF up
+	eend 0 "interface $IF"
+}
+stop() {
+	ebegin "Gadget EEM"
+	[ -d $G ] && echo "" > $G/UDC 2>/dev/null
+	eend 0
+}

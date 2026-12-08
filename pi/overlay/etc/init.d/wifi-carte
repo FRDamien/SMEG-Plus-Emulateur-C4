@@ -1,0 +1,14 @@
+#!/sbin/openrc-run
+# Copie le Wi-Fi saisi sur la carte (wifi.txt, éditable sous Windows) vers wpa_supplicant.conf,
+# sans retours chariot ni BOM. Le mot de passe reste sur la carte, jamais dans l'overlay.
+description="Wi-Fi depuis /media/mmcblk0p1/wifi.txt"
+depend() { before wpa_supplicant networking; }
+start() {
+	ebegin "Wi-Fi depuis la carte"
+	F=/media/mmcblk0p1/wifi.txt
+	[ -f "$F" ] || { eend 1 "pas de $F"; return 0; }
+	mkdir -p /etc/wpa_supplicant
+	sed -e '1s/^\xEF\xBB\xBF//' -e 's/\r$//' "$F" > /etc/wpa_supplicant/wpa_supplicant.conf
+	chmod 600 /etc/wpa_supplicant/wpa_supplicant.conf
+	eend 0
+}

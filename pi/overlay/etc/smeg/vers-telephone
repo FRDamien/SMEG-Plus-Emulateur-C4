@@ -1,0 +1,13 @@
+#!/bin/sh
+# Lancé par socat pour chaque connexion du SMEG : relie stdin/stdout au port 8080 du téléphone.
+T=$(tr -d '\r\n ' < /media/mmcblk0p1/telephone.txt 2>/dev/null)
+if [ -z "$T" ]; then
+	# Passerelle d'une interface de partage USB du téléphone en priorité, sinon passerelle par défaut.
+	for n in /sys/class/net/*; do
+		DRV=$(basename "$(readlink $n/device/driver 2>/dev/null)" 2>/dev/null)
+		case "$DRV" in rndis_host|cdc_ncm|cdc_ether) T=$(ip route show dev ${n##*/} | awk '/default/{print $3; exit}');; esac
+		[ -n "$T" ] && break
+	done
+	[ -z "$T" ] && T=$(ip route | awk '/^default/{print $3; exit}')
+fi
+exec socat - TCP:$T:8080,connect-timeout=3

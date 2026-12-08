@@ -1,0 +1,14 @@
+#!/bin/sh
+# Toutes les 2 s : chaque interface réseau USB « hôte » (pilotes rndis_host, cdc_ncm, cdc_ether) sans DHCP -> udhcpc.
+while true; do
+	for n in /sys/class/net/*; do
+		IF=${n##*/}; DRV=$(basename "$(readlink $n/device/driver 2>/dev/null)" 2>/dev/null)
+		case "$DRV" in rndis_host|cdc_ncm|cdc_ether)
+			if [ ! -f /run/udhcpc.$IF.pid ] || ! kill -0 "$(cat /run/udhcpc.$IF.pid)" 2>/dev/null; then
+				logger -t smeg-tel "téléphone sur $IF ($DRV) : DHCP"
+				ip link set $IF up; udhcpc -i $IF -b -p /run/udhcpc.$IF.pid -x hostname:smegpi
+			fi;;
+		esac
+	done
+	sleep 2
+done

@@ -1,0 +1,10 @@
+#!/sbin/openrc-run
+# Relais HTTP : port 8080 du Pi (vu par le SMEG en 192.168.0.2:8080) -> SmegMirror sur le téléphone (port 8080).
+# Adresse du téléphone : /media/mmcblk0p1/telephone.txt s'il existe (essais), sinon la passerelle par défaut
+# (en voiture = le téléphone, en partage de connexion USB ou Wi-Fi). Voir /etc/smeg/vers-telephone.
+description="Relais 8080 vers SmegMirror"
+depend() { after smeg-eem networking; }
+supervisor=supervise-daemon
+command=/usr/bin/socat
+command_args="TCP-LISTEN:8080,fork,reuseaddr,backlog=32 EXEC:/etc/smeg/vers-telephone"
+respawn_delay=2

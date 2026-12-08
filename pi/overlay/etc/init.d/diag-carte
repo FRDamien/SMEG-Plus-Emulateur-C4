@@ -1,0 +1,23 @@
+#!/sbin/openrc-run
+# Diagnostic sans écran : 90 s après le démarrage, écrit l'état réseau sur la carte (diag.txt),
+# lisible en remettant la carte dans le PC. Le fichier wpa_supplicant.conf (mot de passe) n'y est jamais copié.
+description="Diagnostic réseau écrit sur la carte"
+depend() { after networking sshd; }
+start() {
+	ebegin "Diagnostic sur la carte dans 90 s"
+	( sleep 90
+	  M=/media/mmcblk0p1
+	  mount -o remount,rw $M 2>/dev/null
+	  { echo "=== $(date) uptime: $(cat /proc/uptime)"
+	    echo "--- ip addr"; ip addr
+	    echo "--- ip route"; ip route
+	    echo "--- rc-status"; rc-status -a 2>&1
+	    echo "--- iw dev"; iw dev 2>&1
+	    echo "--- wpa_cli status"; wpa_cli -i wlan0 status 2>&1 | grep -v -i psk
+	    echo "--- throttled (sous-tension ?)"; cat /sys/devices/platform/soc/soc:firmware/get_throttled 2>/dev/null; vcgencmd get_throttled 2>/dev/null
+	    echo "--- dmesg (fin)"; dmesg | tail -80
+	    echo "--- messages (fin)"; tail -60 /var/log/messages 2>/dev/null
+	  } > $M/diag.txt 2>&1
+	  sync; mount -o remount,ro $M 2>/dev/null ) &
+	eend 0
+}
