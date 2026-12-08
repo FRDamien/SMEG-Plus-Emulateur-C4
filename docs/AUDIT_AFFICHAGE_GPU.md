@@ -119,3 +119,32 @@ En revanche, la vitesse ne l'est pas : le processeur est émulé et le GPU est c
 2. Widget image dans 8/62 + envoi d'un message `UpdateBackgroundRawPath` avec un `.raw`, puis un `.pvr` : l'image s'affiche-t-elle ?
 3. Boucle d'images (f0/f1 alternés) déclenchée par code natif : fluidité fonctionnelle.
 4. Puis mesure réelle en voiture (débit NFS, i/s), et choix entre la voie A et la voie B.
+
+## 8. Résultats en émulateur (08/12, soir) : la voie A fonctionne
+
+Fenêtre du mirror 8/62 + un **widget image 800x360** (type 3, gabarit = photo de contact du téléphone 6/8).
+Le **type d'un « field » est le numéro de l'action** qu'il accepte : 0x13 (fond = chemin de fichier) et 0x27 (fond = chemin + taille, `.raw`).
+
+Message envoyé au widget (mots gros-boutistes) :
+
+| Action | Contenu |
+|---|---|
+| 0x27 (`.raw`) | [fenêtre][appli][0x27][instance][2n][chemin UTF-16][largeur][hauteur] |
+| 0x13 (`.pvr`) | [fenêtre][appli][0x13][instance][2n][chemin UTF-16][1 octet][1 octet] |
+
+Constats :
+
+- **`.raw` (RGB565 gros-boutiste, 800x360, 576 000 octets) lu par NFS : affiché plein cadre.**
+- **`.pvr` (PVRTC 4 bpp, en-tête PVR v2) : affiché par le GPU.** Il passe par `glCompressedTexImage2D` standard, que l'émulateur ne savait pas faire (seulement la variante du thème `…MM`) : ajouté au pont GL de l'émulateur.
+- Le widget **garde les proportions** de l'image : 1024x512 donne 720x360, et 512x512 donne 360x360. Pour remplir 800x360, il faudra un widget aux proportions de la texture (par exemple 800x400) ou une image `.raw`.
+- Encodeur PVRTC 4 bpp écrit (`emu/gui/pvrtc.py`, ordre Morton du décodeur de référence) : écart RMS 6,8/255 sur une mire.
+- L'image est appliquée quand un message arrive pour la fenêtre du mirror (ouverture). Mirror ouvert, **rien n'arrive régulièrement**. Pour une vidéo, il faudra un **minuteur natif** qui relance le message (fichiers f0/f1 alternés).
+- Montage NFS depuis le shell VxWorks avec une adresse numérique : OK (`nfsMount`).
+
+Installation sans débogueur, comme en voiture (telnet) :
+
+- le thème en RAM se trouve par `*(*C_GUI_Globals::g_guiManager + 0x10)` ;
+- le code est rendu écrivable par `vmStateSet(…, 0x3f, 0x3f)`, puis synchronisé par `__clear_cache` ;
+- les données sont lues par le SMEG lui-même sur le partage (`read`), puis vérifiées (`memcmp`) avant d'activer les branchements.
+
+Envoyer des milliers de lignes de shell en rafale **perd des caractères** : écritures à de mauvaises adresses, constaté en émulateur. Il faut envoyer peu de lignes, à une par seconde.
