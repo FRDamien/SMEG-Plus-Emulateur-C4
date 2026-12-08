@@ -238,15 +238,68 @@ assert len(code) <= TAB - CAVE, len(code)
 tab = b''.join(struct.pack('>3I', *t) for t in table) + b'\0' * 12
 assert TAB - CAVE + len(tab) <= 5352
 hook = br(SMG, CAVE, 0)
+
+# ---- 2e crochet : touches du bandeau -> écran clim ----
+# C_GUI_Manager::SendTouchMessageToEH(this, r4=fenêtre, r5=appli, r6=type 2/3/5, r7=instance, r8=QVariant&) @020420dc
+# (sondé en QEMU : appui sur « + » du bandeau = (62, 8, 2/3/5, 7000)). Écrans clim 0..5 -> même gestionnaire
+# C_HMI_CLIMATE_F1_Z0::HandleTouchEvent ; écran 21/0 : 1500/500 = temp. gauche haut/bas (cmd 1/2),
+# 5500/5000 = ventilation +/- (cmd 5/6), 6500 = AUTO (cmd 0xf).
+TOUCH = 0x020420dc
+CAVE2 = CAVE + 0x300
+TTAB = CAVE + 0x380
+TTAB_HI, TTAB_LO = TTAB >> 16, TTAB & 0xffff
+assert len(code) <= CAVE2 - CAVE, len(code)
+tt = [(inst['temp_plus'] and list(inst['temp_plus'].values())[0], 1500),
+      (list(inst['temp_moins'].values())[0], 500),
+      (list(inst['auto'].values())[0], 6500),
+      (7400, 5000), (7500, 5500)]
+ASM2 = r"""
+    cmpwi r4, 62
+    bne t_fin
+    cmpwi r5, 8
+    bne t_fin
+    lis r11, {TTAB_HI:#x}
+    ori r11, r11, {TTAB_LO:#x}
+t_boucle:
+    lwz r12, 0(r11)
+    cmpwi r12, 0
+    beq t_fin
+    cmpw r12, r7
+    bne t_suiv
+    lwz r7, 4(r11)
+    li r4, 0
+    li r5, 21
+    b t_fin
+t_suiv:
+    addi r11, r11, 8
+    b t_boucle
+t_fin:
+    stwu r1, -0x1d0(r1)
+    .long 0xdead0000
+"""
+a2 = re.sub(r'\br(\d{1,2})\b', r'\1', ASM2.format(**globals()))
+code2, _ = ks.asm(a2, CAVE2)
+code2 = bytearray(code2)
+for o in range(0, len(code2), 4):
+    if struct.unpack('>I', code2[o:o + 4])[0] == 0xdead0000: code2[o:o + 4] = br(CAVE2 + o, TOUCH + 4, 0)
+code2 = bytes(code2)
+assert CAVE2 + len(code2) <= TTAB
+assert rd(TOUCH, 4) == bytes.fromhex('9421fe30')
+ttab = b''.join(struct.pack('>2I', *t) for t in tt) + b'\0' * 8
+hook2 = br(TOUCH, CAVE2, 0)
 P = [{'addr': '%08x' % CAVE, 'orig': rd(CAVE, len(code)).hex(), 'new': code.hex(), 'note': 'crochet bandeau (code)'},
      {'addr': '%08x' % TAB, 'orig': rd(TAB, len(tab)).hex(), 'new': tab.hex(), 'note': 'table (appli<<16|fen, instance, instance bandeau)'},
      # le branchement en DERNIER (le code doit être en place avant)
-     {'addr': '%08x' % SMG, 'orig': rd(SMG, 4).hex(), 'new': hook.hex(), 'note': 'SendMessageToGUI -> crochet bandeau'}]
+     {'addr': '%08x' % CAVE2, 'orig': rd(CAVE2, len(code2)).hex(), 'new': code2.hex(), 'note': 'crochet touches bandeau (code)'},
+     {'addr': '%08x' % TTAB, 'orig': rd(TTAB, len(ttab)).hex(), 'new': ttab.hex(), 'note': 'table touches (instance bandeau, instance écran clim 21/0)'},
+     {'addr': '%08x' % SMG, 'orig': rd(SMG, 4).hex(), 'new': hook.hex(), 'note': 'SendMessageToGUI -> crochet bandeau'},
+     {'addr': '%08x' % TOUCH, 'orig': rd(TOUCH, 4).hex(), 'new': hook2.hex(), 'note': 'SendTouchMessageToEH -> crochet touches'}]
 out = os.path.join(HERE, 'hook_%s.json' % THEME)
 json.dump(P, open(out, 'w'), indent=1)
 print(out, len(code), 'o de code,', NENT, 'correspondances, cache', TAILLE, 'o')
 if '-d' in sys.argv:
     from capstone import Cs, CS_ARCH_PPC, CS_MODE_32, CS_MODE_BIG_ENDIAN
     md = Cs(CS_ARCH_PPC, CS_MODE_32 | CS_MODE_BIG_ENDIAN)
-    for i in md.disasm(code, CAVE):
-        print(hex(i.address), i.mnemonic, i.op_str)
+    for c, a in ((code, CAVE), (code2, CAVE2)):
+        for i in md.disasm(c, a):
+            print(hex(i.address), i.mnemonic, i.op_str)

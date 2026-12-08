@@ -4,7 +4,7 @@ Usage : sonde_smg.py [secondes=60] [max=400]   (sans rien écrire dans le code)"
 import sys, os, time, collections
 REPO = os.path.expanduser('~/smeg/repo'); sys.path.insert(0, REPO + '/emulation')
 from run_usb_probe import RSP
-SMG = 0x0205852c
+SMG = int(os.environ.get('ADR', '0205852c'), 16)
 FILTRE = tuple(int(x) for x in os.environ['FILTRE'].split(',')) if os.environ.get('FILTRE') else None
 T = float(sys.argv[1]) if len(sys.argv) > 1 else 60; N = int(sys.argv[2]) if len(sys.argv) > 2 else 400
 r = RSP(REPO + '/artifacts/phase3/interactive.gdb'); r.s.settimeout(5)
@@ -26,6 +26,7 @@ while time.time() < fin and n < N:
         break
     r.s.settimeout(5); n += 1
     r4, r5, r6 = r.reg(4), r.reg(5), r.reg(6)
+    if os.environ.get('ADR'): print('r4..r8', [r.reg(k) for k in (4, 5, 6, 7, 8)], flush=True); n += 0
     r.req('z0,%x,4' % SMG); r.req('s'); r.req('Z0,%x,4' % SMG)   # repasser le point d'arrêt
     ln, buf = [int.from_bytes(w(r6 + o, 1), 'big') for o in (0xc, 0x10)]
     b = w(buf, 12) if buf else b''
