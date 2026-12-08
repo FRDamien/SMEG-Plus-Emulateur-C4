@@ -30,7 +30,8 @@ public class MainActivity extends Activity {
 
     private SharedPreferences sp;
     private EditText fps, quality, outW;
-    private CheckBox jpegPage, showFps;
+    private CheckBox jpegPage, showFps, autoStart;
+    private EditText carName;
     private TextView status, ips, touch, shizuku;
     private static final int REQ_SHIZUKU = 7;
     private final Handler ui = new Handler();
@@ -74,6 +75,29 @@ public class MainActivity extends Activity {
         showFps.setText("Afficher les images/s sur l'écran du SMEG (coin haut gauche)");
         showFps.setChecked(sp.getBoolean("show_fps", false));
         col.addView(showFps);
+
+        autoStart = new CheckBox(this);
+        autoStart.setText("Démarrer / arrêter tout seul quand le téléphone se connecte / se déconnecte du Bluetooth de la voiture");
+        autoStart.setChecked(sp.getBoolean("auto_start", true));
+        autoStart.setOnCheckedChangeListener(new android.widget.CompoundButton.OnCheckedChangeListener() {
+            public void onCheckedChanged(android.widget.CompoundButton v, boolean on) {
+                sp.edit().putBoolean("auto_start", on).apply();
+                if (on) askBtPermission();
+            }
+        });
+        col.addView(autoStart);
+        TextView cl = new TextView(this);
+        cl.setText("Nom Bluetooth de la voiture (tel qu'affiché dans les appareils associés)");
+        col.addView(cl);
+        carName = new EditText(this);
+        carName.setSingleLine(true);
+        carName.setText(sp.getString("car_name", CarReceiver.DEF_CAR));
+        carName.addTextChangedListener(new android.text.TextWatcher() {
+            public void beforeTextChanged(CharSequence s, int a, int b, int c) {}
+            public void onTextChanged(CharSequence s, int a, int b, int c) {}
+            public void afterTextChanged(android.text.Editable s) { sp.edit().putString("car_name", s.toString().trim()).apply(); }
+        });
+        col.addView(carName);
 
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
@@ -140,10 +164,29 @@ public class MainActivity extends Activity {
         if (Build.VERSION.SDK_INT >= 33
                 && checkSelfPermission("android.permission.POST_NOTIFICATIONS") != PackageManager.PERMISSION_GRANTED) {
             requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"}, 2);
+        } else if (autoStart.isChecked()) askBtPermission();
+    }
+
+    /** Android 12+ : la permission « Appareils à proximité » est nécessaire pour reconnaître la voiture. */
+    private void askBtPermission() {
+        if (Build.VERSION.SDK_INT >= 31
+                && checkSelfPermission("android.permission.BLUETOOTH_CONNECT") != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(new String[]{"android.permission.BLUETOOTH_CONNECT"}, 3);
         }
     }
 
-    @Override protected void onResume() { super.onResume(); ui.post(refresher); }
+    @Override
+    public void onRequestPermissionsResult(int code, String[] perms, int[] res) {
+        if (code == 2 && autoStart.isChecked()) askBtPermission();
+    }
+
+    private String presence = "";
+
+    @Override protected void onResume() {
+        super.onResume();
+        presence = CarPresenceService.observe(this);
+        ui.post(refresher);
+    }
     @Override protected void onPause() { ui.removeCallbacks(refresher); super.onPause(); }
 
     private EditText field(LinearLayout col, String label, int value) {
@@ -207,7 +250,10 @@ public class MainActivity extends Activity {
     }
 
     private void refresh() {
-        shizuku.setText(shizukuState());
+        shizuku.setText(shizukuState() + "\nDémarrage auto : " + (!sp.getBoolean("auto_start", true) ? "désactivé"
+                : Build.VERSION.SDK_INT >= 31 && checkSelfPermission("android.permission.BLUETOOTH_CONNECT")
+                        != PackageManager.PERMISSION_GRANTED ? "PERMISSION « Appareils à proximité » MANQUANTE"
+                : "actif (voiture « " + sp.getString("car_name", CarReceiver.DEF_CAR) + " »)") + "\n" + presence);
         WazeService w = WazeService.instance;
         if (w != null) {
             status.setText("EN MARCHE sur le port " + w.port() + "\n" + w.status());

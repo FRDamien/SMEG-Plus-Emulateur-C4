@@ -14,6 +14,19 @@ import android.content.Intent;
 public class TestReceiver extends BroadcastReceiver {
     @Override
     public void onReceive(Context ctx, final Intent i) {
+        if ("fr.smeg.mirror.TEST_AUTO".equals(i.getAction())) {
+            // Même chemin que CarReceiver à la connexion de la voiture (appli en arrière-plan).
+            final PendingResult pr = goAsync();
+            final Context c = ctx;
+            final boolean sz = i.getBooleanExtra("shizuku", false);
+            new Thread(new Runnable() { public void run() {
+                String r = CarReceiver.start(c, sz);
+                Journal.log("essai démarrage auto : " + r);
+                pr.setResultData(r);
+                pr.finish();
+            }}).start();
+            return;
+        }
         if ("fr.smeg.mirror.TEST_WAZE".equals(i.getAction())) {
             // Démarre / arrête le mode Waze comme le bouton de l'appli (essais par adb ; réservé au shell).
             Intent s = new Intent(ctx, WazeService.class);
