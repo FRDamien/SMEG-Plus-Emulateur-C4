@@ -52,6 +52,10 @@ Options de `populate_c4.sh` : `SKIN=101` (GRAPHIC), `BRAND=2` (Citroën) et `PUS
 Depuis Windows (Git Bash), passez par des scripts plutôt que des commandes en ligne, et ajoutez `MSYS_NO_PATHCONV=1` :
 `MSYS_NO_PATHCONV=1 wsl.exe -d Ubuntu -- bash /mnt/c/SMEG/emu/wsl/run_c4_bg.sh`
 
+## Soutenir le projet
+
+Ce projet est fait sur mon temps libre. Si l'émulateur, le mirror ou les patchs vous sont utiles, vous pouvez le soutenir avec [GitHub Sponsors](https://github.com/sponsors/FRDamien) : **2 €, 5 € ou 10 € par mois, ou le montant de votre choix**. GitHub affiche les montants en dollars américains, ce qui donne à peu près les mêmes sommes en euros. Merci !
+
 ## Avertissements
 
 - Projet personnel, sans lien avec Stellantis, PSA ou leurs fournisseurs. Les noms de marques appartiennent à leurs propriétaires.
