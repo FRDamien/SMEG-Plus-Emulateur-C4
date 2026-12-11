@@ -23,7 +23,7 @@ public final class VdMain {
 
         final VdClient c = new VdClient(new VdService());
         // Comme l'appli (réglage « barre forcée », défaut) ; SMEG_FORCE_NAV=0 pour l'ancien 800x480 sans rognage.
-        boolean forceNav = !"0".equals(System.getenv("SMEG_FORCE_NAV"));
+        boolean forceNav = "1".equals(System.getenv("SMEG_FORCE_NAV"));
         Object[] r = c.start(WazeService.VD_W, WazeService.VD_H + (forceNav ? WazeService.NAV_PAD : 0), WazeService.VD_DPI,
                 System.getenv("SMEG_CROP") != null ? Integer.parseInt(System.getenv("SMEG_CROP")) : WazeService.CROP_H,
                 WazeService.QUALITY, 10, comp, WazeService.VD_W, forceNav);   // SMEG_CROP=528 : image entière (contrôle)

@@ -28,7 +28,7 @@ public class WazeService extends Service {
     static final String ACTION_STOP = "fr.smeg.mirror.STOP_WAZE";
     static final String COMPONENT = "com.waze/.FreeMapAppActivity";
     static final int VD_W = 800, VD_H = 480, VD_DPI = 160, CROP_H = 480;
-    /** Barre forcée (réglage « force_nav », défaut oui) : écran virtuel plus haut de NAV_PAD lignes, la
+    /** Barre forcée (réglage « force_nav », défaut NON : sous HyperOS, un écran virtuel avec décorations système vide la barre d'état du téléphone (vu le 11/12 et le 07/12)) : écran virtuel plus haut de NAV_PAD lignes, la
      *  barre de navigation y est toujours affichée en bas, et l'image envoyée n'en garde que les 480 du haut. */
     static final int NAV_PAD = 48;
     /** Port figé 8080 (URL du patch SMEG). Par défaut (réglables dans l'appli, 07/12) : JPEG 35, image envoyée en 640 px de large
@@ -139,7 +139,7 @@ public class WazeService extends Service {
             SharedPreferences sp = getSharedPreferences(MainActivity.PREFS, MODE_PRIVATE);
             int q = sp.getInt("quality", QUALITY), ow = sp.getInt("out_w", OUT_W);
             int fps = getSharedPreferences(MainActivity.PREFS, MODE_PRIVATE).getInt("fps", 10);
-            boolean forceNav = sp.getBoolean("force_nav", true);
+            boolean forceNav = sp.getBoolean("force_nav", false);
             int vh = forceNav ? VD_H + NAV_PAD : VD_H;
             Object[] r = c.start(VD_W, vh, VD_DPI, CROP_H, q, fps, COMPONENT, ow, forceNav);
             displayId = (Integer) r[0];

@@ -363,7 +363,7 @@ SmegMirror/
 - Écran en 3 onglets sans défilement : **Accueil** (Shizuku et contrôle tactile en vert / rouge ; toucher une carte rouge ouvre
   le réglage à corriger ; gros bouton EN MARCHE (vert) / ARRÊTÉ (rouge) qui démarre ou arrête), **Réglages**, **Stats**.
   Thème clair / sombre : celui du téléphone, ou forcé (Réglages > Thème).
-- Réglage « Barre Android forcée et coupée de l'image » (activé par défaut) : écran virtuel 800x528 avec sa propre barre
+- Réglage « Barre Android forcée et coupée de l'image » (DÉSACTIVÉ par défaut depuis le 11/12 : vide la barre d'état du téléphone sous HyperOS, réparé par `adb shell am crash com.android.systemui`) : écran virtuel 800x528 avec sa propre barre
   Retour / Accueil / Récents (drapeau SHOULD_SHOW_SYSTEM_DECORATIONS, sans dépendre de « Forcer le mode bureau »), barre forcée
   visible (`settings secure nav_bar_force_visible=1`, remis à la valeur d'origine à l'arrêt, valeur notée dans
   `/data/local/tmp/smegmirror_nav_old` si le processus shell est tué) ; seules les 480 lignes du haut partent en JPEG.

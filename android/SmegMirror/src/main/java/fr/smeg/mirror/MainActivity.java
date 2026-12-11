@@ -180,7 +180,7 @@ public class MainActivity extends Activity {
         col.addView(numberRow("Images par seconde max (1-30)", "fps", 10, 1, 30));
         col.addView(numberRow("Qualité JPEG (20-90)", "quality", WazeService.QUALITY, 20, 90));
         col.addView(numberRow("Largeur envoyée (400-800 px)", "out_w", WazeService.OUT_W, 400, 800));
-        col.addView(switchRow("Barre Android (Retour, Accueil, Récents) forcée et coupée de l'image", "force_nav", true));
+        col.addView(switchRow("Barre Android forcée et coupée de l'image (déconseillé : vide la barre d'état du téléphone, coupe le bas de Waze)", "force_nav", false));
         col.addView(switchRow("Images/s affichées sur l'écran du SMEG", "show_fps", false));
         col.addView(switchRow("Page « / » en mode JPEG (repli)", "jpeg_page", false));
         col.addView(switchRow("Démarrage / arrêt auto avec le Bluetooth de la voiture", "auto_start", true));
