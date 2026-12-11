@@ -83,7 +83,7 @@ Toujours dans Git Bash :
 cd /c/SMEG
 
 # a) Décompresser l'application de l'autoradio (crée NAV/AppBin/f_BigQuick.bin.dec)
-py decompile_upg.py --bigquick
+py firmware_outils/decompile_upg.py --bigquick
 
 # b) Appliquer les 26 patchs (le fichier les décrit tous, avec leurs octets d'origine)
 cd repack
