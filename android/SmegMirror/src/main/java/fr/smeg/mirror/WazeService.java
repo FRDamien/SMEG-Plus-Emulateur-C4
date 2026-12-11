@@ -27,7 +27,10 @@ import rikka.shizuku.Shizuku;
 public class WazeService extends Service {
     static final String ACTION_STOP = "fr.smeg.mirror.STOP_WAZE";
     static final String COMPONENT = "com.waze/.FreeMapAppActivity";
-    static final int VD_W = 800, VD_H = 480, VD_DPI = 160, CROP_H = 480;   // pas de rognage : la barre de navigation (mode bureau forcé) reste visible et utilisable
+    static final int VD_W = 800, VD_H = 480, VD_DPI = 160, CROP_H = 480;
+    /** Barre forcée (réglage « force_nav », défaut oui) : écran virtuel plus haut de NAV_PAD lignes, la
+     *  barre de navigation y est toujours affichée en bas, et l'image envoyée n'en garde que les 480 du haut. */
+    static final int NAV_PAD = 48;
     /** Port figé 8080 (URL du patch SMEG). Par défaut (réglables dans l'appli, 07/12) : JPEG 35, image envoyée en 640 px de large
      *  (11 Ko au lieu de 18-22 Ko à 50/800 : moins à passer par le Bluetooth, agrandie par le SMEG). */
     static final int PORT = 8080, QUALITY = 35, OUT_W = 640;
@@ -136,12 +139,14 @@ public class WazeService extends Service {
             SharedPreferences sp = getSharedPreferences(MainActivity.PREFS, MODE_PRIVATE);
             int q = sp.getInt("quality", QUALITY), ow = sp.getInt("out_w", OUT_W);
             int fps = getSharedPreferences(MainActivity.PREFS, MODE_PRIVATE).getInt("fps", 10);
-            Object[] r = c.start(VD_W, VD_H, VD_DPI, CROP_H, q, fps, COMPONENT, ow);
+            boolean forceNav = sp.getBoolean("force_nav", true);
+            int vh = forceNav ? VD_H + NAV_PAD : VD_H;
+            Object[] r = c.start(VD_W, vh, VD_DPI, CROP_H, q, fps, COMPONENT, ow, forceNav);
             displayId = (Integer) r[0];
             client = c;
             source.setClient(c);
-            state = "écran virtuel " + displayId + " (" + VD_W + "x" + VD_H + "), image envoyée " + ow + " px de large, JPEG "
-                    + q + ", Waze : " + r[1];
+            state = "écran virtuel " + displayId + " (" + VD_W + "x" + vh + (forceNav ? ", barre forcée hors image" : "")
+                    + "), image envoyée " + ow + " px de large, JPEG " + q + ", Waze : " + r[1];
             Log.i(WazeService.TAG, state);
             Journal.log(state);
             startTetherWatch(c);

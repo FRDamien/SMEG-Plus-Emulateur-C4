@@ -22,7 +22,11 @@ public final class VdMain {
         int secs = a.length > 2 ? Integer.parseInt(a[2]) : 600;
 
         final VdClient c = new VdClient(new VdService());
-        Object[] r = c.start(WazeService.VD_W, WazeService.VD_H, WazeService.VD_DPI, WazeService.CROP_H, WazeService.QUALITY, 10, comp, WazeService.VD_W);
+        // Comme l'appli (réglage « barre forcée », défaut) ; SMEG_FORCE_NAV=0 pour l'ancien 800x480 sans rognage.
+        boolean forceNav = !"0".equals(System.getenv("SMEG_FORCE_NAV"));
+        Object[] r = c.start(WazeService.VD_W, WazeService.VD_H + (forceNav ? WazeService.NAV_PAD : 0), WazeService.VD_DPI,
+                System.getenv("SMEG_CROP") != null ? Integer.parseInt(System.getenv("SMEG_CROP")) : WazeService.CROP_H,
+                WazeService.QUALITY, 10, comp, WazeService.VD_W, forceNav);   // SMEG_CROP=528 : image entière (contrôle)
         final int id = (Integer) r[0];
         System.out.println("écran virtuel id=" + id + " ; lancement : " + r[1]);
 

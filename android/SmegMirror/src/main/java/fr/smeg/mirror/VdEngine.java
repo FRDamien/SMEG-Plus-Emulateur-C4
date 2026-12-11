@@ -48,6 +48,8 @@ final class VdEngine {
     private static final int F_OWN_CONTENT_ONLY = DisplayManager.VIRTUAL_DISPLAY_FLAG_OWN_CONTENT_ONLY;
     private static final int F_SUPPORTS_TOUCH = 1 << 6;
     private static final int F_ROTATES_WITH_CONTENT = 1 << 7;
+    /** VIRTUAL_DISPLAY_FLAG_SHOULD_SHOW_SYSTEM_DECORATIONS (masqué dans le SDK) : barre de navigation propre à l'écran virtuel. */
+    private static final int F_SYSTEM_DECORATIONS = 1 << 9;
     private static final int F_TRUSTED = 1 << 10;
     private static final int F_OWN_DISPLAY_GROUP = 1 << 11;
     private static final int F_ALWAYS_UNLOCKED = 1 << 12;
@@ -81,6 +83,17 @@ final class VdEngine {
      */
     /** outW : largeur de l'image JPEG envoyée (réduite à l'échelle si < w ; le SMEG l'agrandit). */
     int start(int w, int h, int dpi, int cropH, int quality, int fps, String component, int outW) throws Exception {
+        return start(w, h, dpi, cropH, quality, fps, component, outW, false);
+    }
+
+    /**
+     * forceNav : barre Retour/Accueil/Récents forcée visible (réglage système nav_bar_force_visible,
+     * Android 13+, DisplayPolicy.mForceShowNavigationBarEnabled) pendant le mirror, puis remise à sa
+     * valeur d'origine à l'arrêt. Waze ne peut plus la masquer : elle reste toujours dans les lignes
+     * sous cropH (écran virtuel plus haut que l'image envoyée) et n'apparaît jamais dans le JPEG.
+     */
+    int start(int w, int h, int dpi, int cropH, int quality, int fps, String component, int outW,
+              boolean forceNav) throws Exception {
         synchronized (lock) {
             if (running) return displayId;
             this.w = w; this.h = h; this.cropH = Math.min(cropH, h);
@@ -88,6 +101,7 @@ final class VdEngine {
             this.outW = outW <= 0 || outW > w ? w : outW;
             running = true;
         }
+        if (forceNav) forceNavBar();
         Context ctx = ShellEnv.context();
         ShellEnv.fillAppContext();
         thread = new HandlerThread("vd-capture");
@@ -102,6 +116,9 @@ final class VdEngine {
         if (Build.VERSION.SDK_INT >= 33) {
             flags |= F_TRUSTED | F_OWN_DISPLAY_GROUP | F_ALWAYS_UNLOCKED | F_TOUCH_FEEDBACK_DISABLED;
             if (Build.VERSION.SDK_INT >= 34) flags |= F_OWN_FOCUS | F_DEVICE_DISPLAY_GROUP;
+            // Barre forcée : l'écran virtuel reçoit sa barre Retour/Accueil/Récents même sans « Forcer le
+            // mode bureau » (sinon il n'en a pas et Waze occupe toute la hauteur, rognée en bas).
+            if (forceNav) flags |= F_SYSTEM_DECORATIONS;
         }
         // Banc d'essai (VdMain) : SMEG_VD_DROP=<masque hexa> retire des drapeaux (essais barre de navigation).
         String drop = System.getenv("SMEG_VD_DROP");
@@ -152,6 +169,7 @@ final class VdEngine {
             Log.i(TAG, "fermeture : " + exec("am", "force-stop", comp.substring(0, comp.indexOf('/'))));
         }
         if (vd != null) { vd.release(); vd = null; }
+        restoreNavBar();
         synchronized (lock) {
             if (reader != null) { reader.close(); reader = null; }
         }
@@ -324,6 +342,69 @@ final class VdEngine {
         }
     }
 
+    // ------------------------------------------------------------------ barre de navigation
+
+    private static final String NAV_KEY = "nav_bar_force_visible";
+    /** Valeur d'origine du réglage (« null » = absent), ou null si on n'y a pas touché. */
+    private volatile String navOld;
+    private volatile String navState = "barre : non forcée";
+
+    /** Valeur d'origine notée sur disque : si le processus shell est tué (Shizuku arrêté) pendant le
+     *  mirror, le démarrage suivant la retrouve et la remettra à l'arrêt. */
+    private static final java.io.File NAV_SAVE = new java.io.File("/data/local/tmp/smegmirror_nav_old");
+
+    private void forceNavBar() {
+        String old = out(exec("settings", "get", "secure", NAV_KEY));
+        if ("1".equals(old)) {
+            String saved = readSaved();
+            if (saved != null) { navOld = saved; navState = "barre : forcée (hors image)"; }
+            else navState = "barre : déjà forcée";
+            return;
+        }
+        writeSaved(old);
+        String r = exec("settings", "put", "secure", NAV_KEY, "1");
+        if (r.startsWith("code 0")) { navOld = old; navState = "barre : forcée (hors image)"; }
+        else navState = "barre : forçage refusé (" + r + ")";
+        Log.i(TAG, navState + ", valeur d'origine " + old);
+    }
+
+    private void restoreNavBar() {
+        String old = navOld;
+        if (old == null) return;
+        navOld = null;
+        String r = old.length() == 0 || "null".equals(old)
+                ? exec("settings", "delete", "secure", NAV_KEY)
+                : exec("settings", "put", "secure", NAV_KEY, old);
+        NAV_SAVE.delete();
+        navState = "barre : remise (" + old + ")";
+        Log.i(TAG, "barre de navigation remise à " + old + " : " + r);
+    }
+
+    private static String readSaved() {
+        try {
+            if (!NAV_SAVE.exists()) return null;
+            byte[] b = new byte[64];
+            java.io.FileInputStream in = new java.io.FileInputStream(NAV_SAVE);
+            int n = in.read(b);
+            in.close();
+            return n > 0 ? new String(b, 0, n, "UTF-8").trim() : null;
+        } catch (Exception e) { return null; }
+    }
+
+    private static void writeSaved(String v) {
+        try {
+            java.io.FileOutputStream o = new java.io.FileOutputStream(NAV_SAVE);
+            o.write(v.getBytes("UTF-8"));
+            o.close();
+        } catch (Exception e) { Log.w(TAG, "sauvegarde barre : " + e); }
+    }
+
+    /** Sortie d'exec() sans le préfixe « code N : ». */
+    private static String out(String r) {
+        int i = r.indexOf(" : ");
+        return i >= 0 ? r.substring(i + 3).trim() : r.trim();
+    }
+
     // ------------------------------------------------------------------ outils
 
     static String exec(String... cmd) {
@@ -344,7 +425,7 @@ final class VdEngine {
     String status() {
         synchronized (lock) {
             return "écran virtuel " + (displayId >= 0 ? "id " + displayId + " " + w + "x" + h + " (rogné à " + cropH + ")" : "absent")
-                    + ", images " + frameNo;
+                    + ", images " + frameNo + ", " + navState;
         }
     }
 }

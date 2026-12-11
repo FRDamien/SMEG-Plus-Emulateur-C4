@@ -47,8 +47,9 @@ public class VdService extends Binder {
                 int q = data.readInt(), fps = data.readInt();
                 String comp = data.readString();
                 int outW = data.dataAvail() >= 4 ? data.readInt() : w;
+                boolean forceNav = data.dataAvail() >= 4 && data.readInt() != 0;
                 try {
-                    int id = engine.start(w, h, dpi, crop, q, fps, comp, outW);
+                    int id = engine.start(w, h, dpi, crop, q, fps, comp, outW, forceNav);
                     reply.writeNoException();
                     reply.writeInt(id);
                     reply.writeString(engine.launchResult());

@@ -14,3 +14,13 @@ Attention : `lbu` ignore `/etc/init.d` et `/root` ; ils sont ajoutés par `lbu i
 
 Carte préparée sans droits administrateur sous Windows (MBR + FAT32 écrits directement sur le volume).
 `usercfg.txt` : `dtoverlay=dwc2,dr_mode=peripheral`.
+
+## Ethernet (accès direct en voiture) et économie d'énergie — 11/12/2026
+- `eth0` en adresse fixe **192.168.50.1/24** (pas de passerelle : la route par défaut reste au Wi-Fi ou au téléphone).
+  `udhcpd` (paquet `busybox-extras`, en cache sur la carte) distribue 192.168.50.10–20 **sur eth0 seulement**, sans routeur ni DNS :
+  le PC branché en direct reçoit une adresse automatiquement et garde son Internet. Connexion : `ssh root@192.168.50.1`.
+  Ne pas brancher eth0 sur une box : le Pi y servirait du DHCP.
+- `usercfg.txt` : `dtoverlay=disable-bt`, `dtparam=audio=off`, `camera_auto_detect=0`, `display_auto_detect=0`, `disable_splash=1`
+  (déjà : `arm_freq=600`, `over_voltage=-2`). `/etc/modprobe.d/smeg-eco.conf` : Bluetooth et décodeur HEVC non chargés.
+  Sans écran branché au démarrage, le firmware n'active pas la sortie HDMI. Wi-Fi conservé (accès à la maison).
+- Vérifié après redémarrage : eth0, wlan0 et usb0 ont leur adresse ; udhcpd, smeg-*, diag-* et sshd sont démarrés ; aucun module Bluetooth ni HEVC chargé.

@@ -358,3 +358,17 @@ SmegMirror/
   src/main/res/xml/touch_config.xml, res/values/strings.xml   configuration et description du service
   test-pc/                    banc d'essai PC du serveur (mire factice) + CoordsTest
 ```
+
+## Interface et barre Android (11/12/2026)
+- Écran en 3 onglets sans défilement : **Accueil** (Shizuku et contrôle tactile en vert / rouge ; toucher une carte rouge ouvre
+  le réglage à corriger ; gros bouton EN MARCHE (vert) / ARRÊTÉ (rouge) qui démarre ou arrête), **Réglages**, **Stats**.
+  Thème clair / sombre : celui du téléphone, ou forcé (Réglages > Thème).
+- Réglage « Barre Android forcée et coupée de l'image » (activé par défaut) : écran virtuel 800x528 avec sa propre barre
+  Retour / Accueil / Récents (drapeau SHOULD_SHOW_SYSTEM_DECORATIONS, sans dépendre de « Forcer le mode bureau »), barre forcée
+  visible (`settings secure nav_bar_force_visible=1`, remis à la valeur d'origine à l'arrêt, valeur notée dans
+  `/data/local/tmp/smegmirror_nav_old` si le processus shell est tué) ; seules les 480 lignes du haut partent en JPEG.
+- Limite vérifiée sur le téléphone (Android 15, Waze 5.29, targetSdk 36) : Waze dessine SOUS la barre (bord à bord imposé,
+  `am compat` refusé sur appli non déboguable) ; sur l'accueil de Waze le champ « Où va-t-on ? » est coupé à moitié.
+  Barre opaque = sans effet sur la mise en page ; fenêtre redimensionnée = refusée en plein écran, mini-fenêtre flottante en freeform.
+  Réglage désactivé = ancien comportement (800x480 sans rognage).
+- Banc : `SMEG_FORCE_NAV=0` (ancien mode), `SMEG_CROP=528` (image entière, contrôle).

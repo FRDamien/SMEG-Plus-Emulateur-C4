@@ -1,0 +1,12 @@
+# SmegMirror : prise USB-C en mode appareil (réseau USB EEM vers le SMEG)
+dtoverlay=dwc2,dr_mode=peripheral
+enable_uart=1
+arm_freq=600
+arm_freq_min=600
+over_voltage=-2
+# Économie d'énergie (le Pi ne sert que de pont réseau)
+dtoverlay=disable-bt
+dtparam=audio=off
+camera_auto_detect=0
+display_auto_detect=0
+disable_splash=1

@@ -17,10 +17,16 @@ final class VdClient {
 
     /** Renvoie {displayId, compte rendu du lancement}. */
     Object[] start(int w, int h, int dpi, int cropH, int quality, int fps, String component, int outW) throws Exception {
+        return start(w, h, dpi, cropH, quality, fps, component, outW, false);
+    }
+
+    Object[] start(int w, int h, int dpi, int cropH, int quality, int fps, String component, int outW,
+                   boolean forceNav) throws Exception {
         Parcel d = req(), r = Parcel.obtain();
         try {
             d.writeInt(w); d.writeInt(h); d.writeInt(dpi); d.writeInt(cropH);
             d.writeInt(quality); d.writeInt(fps); d.writeString(component); d.writeInt(outW);
+            d.writeInt(forceNav ? 1 : 0);
             binder.transact(VdService.T_START, d, r, 0);
             r.readException();
             int id = r.readInt();
