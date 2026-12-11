@@ -2,7 +2,7 @@
 # Séance voiture : PC relié au Pi par Ethernet (Pi 192.168.50.1, DHCP .10-.20, sans passerelle ; Internet du PC
 # par le téléphone en USB). Usage :  bash pi/voiture.sh            -> état de la liaison + du Pi
 #                                    bash pi/voiture.sh 'commande'  -> commande sur le Pi
-PI=192.168.50.1
+PI=${PI:-192.168.50.1}   # repli sans DHCP : PI=fe80::dea6:32ff:fee5:d30a%<n° interface Ethernet>
 SSH=(ssh -i "$HOME/.ssh/id_ed25519_smegpi" -o BatchMode=yes -o ConnectTimeout=6
      -o HostKeyAlias=smegpi -o UserKnownHostsFile="$(dirname "$0")/known_hosts" -o StrictHostKeyChecking=accept-new root@$PI)
 if [ $# -gt 0 ]; then exec "${SSH[@]}" "$@"; fi

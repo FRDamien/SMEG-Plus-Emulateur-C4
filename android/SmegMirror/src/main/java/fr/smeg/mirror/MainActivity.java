@@ -197,28 +197,9 @@ public class MainActivity extends Activity {
         carRow.addView(car, new LinearLayout.LayoutParams(dp(130), -2));
         col.addView(carRow);
 
-        LinearLayout themeRow = row();
-        themeRow.addView(label("Thème", 14, text, false), new LinearLayout.LayoutParams(0, -2, 1));
-        String[] names = {"Auto", "Clair", "Sombre"};
-        int mode = sp.getInt("theme", 0);
-        for (int i = 0; i < 3; i++) {
-            final int k = i;
-            TextView t = label(names[i], 14, i == mode ? Color.WHITE : text, true);
-            t.setGravity(Gravity.CENTER);
-            t.setPadding(dp(12), dp(6), dp(12), dp(6));
-            GradientDrawable d = new GradientDrawable();
-            d.setCornerRadius(dp(14));
-            d.setColor(i == mode ? ACCENT : 0);
-            d.setStroke(dp(1), i == mode ? ACCENT : muted);
-            t.setBackground(d);
-            t.setOnClickListener(new View.OnClickListener() {
-                public void onClick(View v) { sp.edit().putInt("theme", k).apply(); getIntent().putExtra("tab", 1); recreate(); }
-            });
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
-            lp.leftMargin = dp(6);
-            themeRow.addView(t, lp);
-        }
-        col.addView(themeRow);
+        col.addView(chipsRow("Thème", "theme", new String[]{"Auto", "Clair", "Sombre"}));
+        // RAW : image brute RGB565 800x360 sur /frame.raw (voie GPU du SMEG, sans décodage JPEG) ; pris en compte au démarrage suivant
+        col.addView(chipsRow("Format d'image", "format", new String[]{"JPEG", "RAW (GPU)"}));
 
         LinearLayout btns = row();
         btns.addView(smallButton("Accessibilité", new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)), weightedH(1));
@@ -433,6 +414,35 @@ public class MainActivity extends Activity {
         c.setOrientation(LinearLayout.VERTICAL);
         c.setPadding(dp(16), dp(8), dp(16), dp(12));
         return c;
+    }
+
+    /** Choix exclusif en pastilles (valeur = index, enregistrée dans key) ; page recréée pour redessiner. */
+    private LinearLayout chipsRow(String title, final String key, String[] names) {
+        LinearLayout r = row();
+        r.addView(label(title, 14, text, false), new LinearLayout.LayoutParams(0, -2, 1));
+        int mode = sp.getInt(key, 0);
+        for (int i = 0; i < names.length; i++) {
+            final int k = i;
+            TextView t = label(names[i], 14, i == mode ? Color.WHITE : text, true);
+            t.setGravity(Gravity.CENTER);
+            t.setPadding(dp(12), dp(6), dp(12), dp(6));
+            GradientDrawable d = new GradientDrawable();
+            d.setCornerRadius(dp(14));
+            d.setColor(i == mode ? ACCENT : 0);
+            d.setStroke(dp(1), i == mode ? ACCENT : muted);
+            t.setBackground(d);
+            t.setOnClickListener(new View.OnClickListener() {
+                public void onClick(View v) {
+                    sp.edit().putInt(key, k).apply();
+                    getIntent().putExtra("tab", 1);
+                    recreate();
+                }
+            });
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
+            lp.leftMargin = dp(6);
+            r.addView(t, lp);
+        }
+        return r;
     }
 
     private LinearLayout row() {

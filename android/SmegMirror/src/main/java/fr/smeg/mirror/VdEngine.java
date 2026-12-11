@@ -205,14 +205,39 @@ final class VdEngine {
             }
             long t0 = SystemClock.uptimeMillis();
             if (bmp != null) {
-                jpegOut.reset();
-                bmp.compress(Bitmap.CompressFormat.JPEG, quality, jpegOut);
-                byte[] jpg = jpegOut.toByteArray();
+                byte[] jpg;
+                if (quality <= 0) jpg = rgb565be(bmp);          // mode RAW (voie GPU du SMEG)
+                else {
+                    jpegOut.reset();
+                    bmp.compress(Bitmap.CompressFormat.JPEG, quality, jpegOut);
+                    jpg = jpegOut.toByteArray();
+                }
                 synchronized (lock) { lastJpeg = jpg; frameNo++; lastEncodeAt = SystemClock.uptimeMillis(); lock.notifyAll(); }
             }
             long wait = 1000L / fps - (SystemClock.uptimeMillis() - t0);
             if (wait > 0) try { Thread.sleep(wait); } catch (InterruptedException e) { return; }
         }
+    }
+
+    /**
+     * Mode RAW (quality <= 0) : image brute RGB565 GROS-boutiste, le format « .raw » que le chargeur natif du
+     * SMEG (C_GUI_ImagesLoader, QImage format 7 du PowerPC) affiche sans décodage (validé en voiture le 11/12).
+     * Android range le RGB565 en petit-boutiste : chaque paire d'octets est inversée.
+     */
+    private Bitmap b565;
+    private ByteBuffer buf565;
+    private byte[] rgb565be(Bitmap src) {
+        int bw = src.getWidth(), bh = src.getHeight();
+        if (b565 == null || b565.getWidth() != bw || b565.getHeight() != bh)
+            b565 = Bitmap.createBitmap(bw, bh, Bitmap.Config.RGB_565);
+        new Canvas(b565).drawBitmap(src, 0, 0, null);
+        int n = bw * bh * 2;
+        if (buf565 == null || buf565.capacity() != n) buf565 = ByteBuffer.allocate(n);
+        buf565.clear();
+        b565.copyPixelsToBuffer(buf565);
+        byte[] a = buf565.array(), o = new byte[n];
+        for (int i = 0; i < n; i += 2) { o[i] = a[i + 1]; o[i + 1] = a[i]; }
+        return o;
     }
 
     /** RGBA -> Bitmap, puis garde les cropH lignes du haut (retire la barre de navigation HyperOS). */

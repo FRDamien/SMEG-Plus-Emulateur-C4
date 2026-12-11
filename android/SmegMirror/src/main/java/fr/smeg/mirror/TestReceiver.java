@@ -30,11 +30,12 @@ public class TestReceiver extends BroadcastReceiver {
         if ("fr.smeg.mirror.TEST_WAZE".equals(i.getAction())) {
             // Démarre / arrête le mode Waze comme le bouton de l'appli (essais par adb ; réservé au shell).
             Intent s = new Intent(ctx, WazeService.class);
-            // Essais par adb : --ei q <qualité JPEG> --ei w <largeur envoyée> --ei fps <images/s max>
+            // Essais par adb : --ei q <qualité JPEG> --ei w <largeur envoyée> --ei fps <images/s max> --ei fmt <0 JPEG | 1 RAW>
             android.content.SharedPreferences.Editor pe = ctx.getSharedPreferences(MainActivity.PREFS, Context.MODE_PRIVATE).edit();
             if (i.hasExtra("q")) pe.putInt("quality", i.getIntExtra("q", WazeService.QUALITY));
             if (i.hasExtra("w")) pe.putInt("out_w", i.getIntExtra("w", WazeService.OUT_W));
             if (i.hasExtra("fps")) pe.putInt("fps", i.getIntExtra("fps", 10));
+            if (i.hasExtra("fmt")) pe.putInt("format", i.getIntExtra("fmt", 0));   // 0 JPEG, 1 RAW (voie GPU)
             pe.apply();
             String r;
             try {

@@ -188,6 +188,9 @@ final class HttpServer {
             if (hdrLog > 0) { hdrLog--; src.log("requête image : « " + line + " », Connection: « " + conn + " » -> "
                     + (keep ? "connexion gardée" : "connexion fermée")); }
             snapshot(out, ip, "1".equals(params.get("wait")), head);
+        } else if ("/frame.raw".equals(path)) {
+            // Mode RAW (réglage « Format » de l'appli) : RGB565 gros-boutiste, lu par le Pi pour la voie GPU du SMEG.
+            snapshot(out, ip, "1".equals(params.get("wait")), head, "application/octet-stream");
         } else if ("/input".equals(path)) {
             String r = src.input(params.get("t") == null ? "" : params.get("t"),
                     num(params, "x"), num(params, "y"), num(params, "x2"), num(params, "y2"), num(params, "ms"));
@@ -201,6 +204,10 @@ final class HttpServer {
     }
 
     private void snapshot(OutputStream out, String ip, boolean waitNew, boolean head) throws IOException {
+        snapshot(out, ip, waitNew, head, "image/jpeg");
+    }
+
+    private void snapshot(OutputStream out, String ip, boolean waitNew, boolean head, String type) throws IOException {
         long t0 = System.currentTimeMillis();
         noteGap(t0, ip);
         src.snapshotDemand();
@@ -241,7 +248,7 @@ final class HttpServer {
             lastSentByIp.put(ip, f.no);
         }
         long t1 = System.currentTimeMillis();
-        send(out, 200, "image/jpeg", head ? null : f.jpeg, f.jpeg.length);
+        send(out, 200, type, head ? null : f.jpeg, f.jpeg.length);
         if (!head && fresh) recordSent();
         if (!head) noteSent(f.jpeg.length, t1 - t0, System.currentTimeMillis() - t1);
     }

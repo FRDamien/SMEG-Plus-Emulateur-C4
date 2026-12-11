@@ -42,4 +42,4 @@ elif [ "$MODE" = recul ]; then
 else
   echo "mode inconnu : $MODE (patchs | recul)"; exit 1
 fi
-sync
+sync; mount -o remount,ro /media/mmcblk0p1 2>/dev/null

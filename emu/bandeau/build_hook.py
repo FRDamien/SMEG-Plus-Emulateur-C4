@@ -20,7 +20,12 @@ import json, os, struct, sys
 import keystone
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-THEME = sys.argv[1] if len(sys.argv) > 1 else 'ELLIPTIC'
+THEME = sys.argv[1] if len(sys.argv) > 1 and not sys.argv[1].startswith('-') else 'ELLIPTIC'
+# --minuteur[=ms] : minuteur Qt dans la tâche de l'IHM (voir plus bas, « 3e crochet »)
+MIN = [a for a in sys.argv if a.startswith('--minuteur')]
+PERIODE = int(MIN[0].split('=')[1]) if MIN and '=' in MIN[0] else 100
+# --copie (avec --minuteur) : tâche native tSmegCp (voir « 4e partie ») qui alimente l'emplacement libre
+COPIE = MIN and '--copie' in sys.argv
 BIN = os.path.join(HERE, '..', '..', 'SMEG_PLUS_UPG', 'NAV', 'AppBin', 'f_BigQuick.bin.dec')
 B = open(BIN, 'rb').read()
 rd = lambda a, n: B[a - 0x01000000:a - 0x01000000 + n]
@@ -36,6 +41,10 @@ for role, wins in src.items():
             table.append(((a << 16) | w, int(old), new))
 # station radio : fenêtre 10/17, instance 2000, action 2 (« 87.50 MHz », sondé en QEMU) -> même champ que 3/58
 table.append(((10 << 16) | 17, 2000, list(inst['radio'].values())[0]))
+# EMPLACEMENT LIBRE (dernier du cache, jamais rempli par le crochet : clé 0xffffffff impossible) : un message
+# déposé là par le shell (telnet) est rejoué vers 8/62 comme les autres -> essai « voie GPU A » : action 0x13/0x27
+# (fond = fichier .pvr/.raw) vers le widget vidéo 7900. Adresse : *dr_test_api + 64 + 256*(NENT-1).
+table.append((0xffffffff, 0, 0))
 ASM = r"""
 entree:
     stwu r1, -0x60(r1)
@@ -73,12 +82,44 @@ raz:
     lis r9, {VAR_HA:#x}
     stw r26, {VAR_LO}(r9)
 pret:
+{APPEL_MIN}
     slwi r25, r29, 16
     or r25, r25, r30
     lis r9, 8
     ori r9, r9, 62
     cmpw r25, r9
     beq rejeu
+    lwz r0, 60(r26)
+    cmpwi r0, 0
+    beq normal
+    li r0, 0
+    stw r0, 60(r26)
+    lwz r0, {SLOT_LIBRE}(r26)
+    cmpwi r0, 0
+    beq normal
+    lwz r9, 0x10(r28)
+    stw r9, 0x48(r1)
+    lwz r9, 0xc(r28)
+    stw r9, 0x4c(r1)
+    lwz r9, 0x120(r28)
+    stw r9, 0x50(r1)
+    stw r0, 0xc(r28)
+    addi r9, r26, {SLOT_LIBRE8}
+    stw r9, 0x10(r28)
+    lwz r9, {SLOT_LIBRE4}(r26)
+    stw r9, 0x120(r28)
+    mr r3, r31
+    li r4, 62
+    li r5, 8
+    mr r6, r28
+    bl orig
+    lwz r9, 0x48(r1)
+    stw r9, 0x10(r28)
+    lwz r9, 0x4c(r1)
+    stw r9, 0xc(r28)
+    lwz r9, 0x50(r1)
+    stw r9, 0x120(r28)
+normal:
     lwz r24, 12(r27)
     lis r11, {TAB_HI:#x}
     ori r11, r11, {TAB_LO:#x}
@@ -216,9 +257,14 @@ MALLOC_HI, MALLOC_LO, TICK_HI, TICK_LO = MALLOC >> 16, MALLOC & 0xffff, TICKGET 
 TAB = CAVE + 0x400
 TAB_HI, TAB_LO = TAB >> 16, TAB & 0xffff
 NENT = len(table); SLOT_MAX = 248
+# DRAPEAU « image à envoyer » (P+60) : mis à 1 par le shell après dépôt d'un message dans l'emplacement libre ;
+# au prochain appel de SendMessageToGUI (n'importe quelle fenêtre : heure, radio…), le crochet le remet à 0 et
+# rejoue l'emplacement libre vers 8/62, PUIS traite le message normalement -> l'image change mirror OUVERT.
+SLOT_LIBRE = 64 + 256 * (NENT - 1); SLOT_LIBRE4 = SLOT_LIBRE + 4; SLOT_LIBRE8 = SLOT_LIBRE + 8
 TAILLE = 64 + 256 * NENT; TAILLE4 = TAILLE // 4
 VAR_HA = (VAR + 0x8000) >> 16; VAR_LO = VAR - (VAR_HA << 16)
 assert TAILLE < 0x8000
+APPEL_MIN = '    .long 0xdead0001' if MIN else ''
 asm = ASM.format(**globals())
 import re
 asm = re.sub(r'\br(\d{1,2})\b', r'\1', asm)
@@ -229,7 +275,8 @@ def br(src, dst, lk):   # keystone encode mal les sauts longs : calculés ici
     d = dst - src
     assert -(1 << 25) <= d < (1 << 25)
     return struct.pack('>I', 0x48000000 | (d & 0x3fffffc) | lk)
-CIBLES = {0xdead0000: (SMG + 4, 0)}
+CAVE3 = (TAB + 12 * (NENT + 1) + 15) & ~15          # après la table (calculée plus bas, même taille)
+CIBLES = {0xdead0000: (SMG + 4, 0), 0xdead0001: (CAVE3, 1)}
 for o in range(0, len(code), 4):
     w = struct.unpack('>I', code[o:o + 4])[0]
     if w in CIBLES: code[o:o + 4] = br(CAVE + o, *CIBLES[w])
@@ -287,16 +334,364 @@ assert CAVE2 + len(code2) <= TTAB
 assert rd(TOUCH, 4) == bytes.fromhex('9421fe30')
 ttab = b''.join(struct.pack('>2I', *t) for t in tt) + b'\0' * 8
 hook2 = br(TOUCH, CAVE2, 0)
-P = [{'addr': '%08x' % CAVE, 'orig': rd(CAVE, len(code)).hex(), 'new': code.hex(), 'note': 'crochet bandeau (code)'},
+# ---- 3e crochet (option --minuteur) : minuteur Qt dans la tâche de l'IHM ----
+# Au 1er message (sous-programme « demarre », appelé depuis « pret: »), QObject::startTimer(PERIODE) sur le
+# C_GUI_WindowManager (this de SendMessageToGUI, rangé en P+48 ; identifiant du minuteur en P+52).
+# QObject::timerEvent @01a63210 n'est qu'un « blr » (aucun alias ; le WindowManager ne le redéfinit pas : entrée 9
+# de sa vtable) -> remplacé par « b minuteur ». À chaque battement (QTimerEvent+0xc = identifiant) : compteur
+# P+56 +1 ; si le drapeau P+60 est levé et l'emplacement libre rempli : drapeau remis à 0, message construit SUR
+# LA PILE (compteur d'images envoyées P+44 ; C_HMI_ToVideoMessage() @027180b0, 0x124 o), champs +0xc/+0x10/+0x120 pointés sur l'emplacement libre
+# (comme le rejeu du 1er crochet), envoi par le trampoline « orig » vers 8/62, champs remis, destructeur @02717d80.
+# Sous-type (msg+8) mis à 6 : C_HMI_ToVideoMessage::GetUpdateType @0270c790 ignore tout autre sous-type
+# (le constructeur met 1 ; constaté en QEMU le 11/12 : message consommé mais image inchangée).
+# Tout se passe dans la tâche de l'IHM : aucun accès concurrent à l'affichage.
+P3 = []
+if MIN:
+    STARTTIMER, TIMEREVENT, CTOR, DTOR = 0x01a644a8, 0x01a63210, 0x027180b0, 0x02717d80
+    assert rd(TIMEREVENT, 4) == bytes.fromhex('4e800020') and rd(TIMEREVENT + 4, 4) == bytes.fromhex('4e800020')
+    ORIG = CAVE + code.index(bytes.fromhex('9421ffc0'), len(code) - 8)      # trampoline « orig » (stwu r1,-0x40)
+    ASM3 = r"""
+demarre:
+    mflr r0
+    stwu r1, -16(r1)
+    stw r0, 20(r1)
+{SPAWN}
+d_minuteur:
+    lwz r0, 52(r26)
+    cmpwi r0, 0
+    bne d_fin
+    stw r31, 48(r26)
+    mr r3, r31
+    li r4, {PERIODE}
+    .long 0xdead0002
+    stw r3, 52(r26)
+d_fin:
+    lwz r0, 20(r1)
+    mtlr r0
+    addi r1, r1, 16
+    blr
+minuteur:
+    lis r9, {VAR_HA:#x}
+    lwz r9, {VAR_LO}(r9)
+    cmpwi r9, 0
+    beqlr
+    lwz r0, 52(r9)
+    cmpwi r0, 0
+    beqlr
+    lwz r10, 0xc(r4)
+    cmpw r10, r0
+    bnelr
+    lwz r10, 48(r9)
+    cmpw r10, r3
+    bnelr
+    lwz r10, 56(r9)
+    addi r10, r10, 1
+    stw r10, 56(r9)
+    lwz r0, 60(r9)
+    cmpwi r0, 0
+    beqlr
+    lwz r0, {SLOT_LIBRE}(r9)
+    cmpwi r0, 0
+    beqlr
+    stwu r1, -0x180(r1)
+    mflr r0
+    stw r0, 0x184(r1)
+    stmw r28, 0x170(r1)
+    mr r31, r9
+    li r0, 0
+    stw r0, 60(r31)
+    lwz r9, 44(r31)
+    addi r9, r9, 1
+    stw r9, 44(r31)
+    addi r30, r1, 0x20
+    mr r3, r30
+    .long 0xdead0003
+    li r0, 6
+    stw r0, 8(r30)
+    lwz r0, 0x10(r30)
+    stw r0, 0x150(r1)
+    lwz r0, 0xc(r30)
+    stw r0, 0x154(r1)
+    lwz r0, 0x120(r30)
+    stw r0, 0x158(r1)
+    lwz r0, {SLOT_LIBRE}(r31)
+    stw r0, 0xc(r30)
+    addi r0, r31, {SLOT_LIBRE8}
+    stw r0, 0x10(r30)
+    lwz r0, {SLOT_LIBRE4}(r31)
+    stw r0, 0x120(r30)
+    lwz r3, 48(r31)
+    li r4, 62
+    li r5, 8
+    mr r6, r30
+    .long 0xdead0004
+    lwz r0, 0x150(r1)
+    stw r0, 0x10(r30)
+    lwz r0, 0x154(r1)
+    stw r0, 0xc(r30)
+    lwz r0, 0x158(r1)
+    stw r0, 0x120(r30)
+    mr r3, r30
+    .long 0xdead0005
+    lmw r28, 0x170(r1)
+    lwz r0, 0x184(r1)
+    mtlr r0
+    addi r1, r1, 0x180
+    blr
+"""
+    # ---- 4e partie (option --copie) : tâche native de copie tSmegCp ----
+    # Lancée UNE fois (P+40 = identifiant de tâche) au 1er message de l'IHM : taskSpawn("tSmegCp", 200, 0, 16 Ko,
+    # copieur, P). Boucle : nfsMount("192.168.0.2", "/tmp/nfs", "/pi") (refait toutes les 5 s tant que /pi/n
+    # est illisible) ; toutes les 10 ms, si le drapeau P+60 est retombé (image précédente envoyée par le minuteur) :
+    # lit le numéro d'image (4 o, /pi/n, écrit par le Pi APRÈS l'image) ; s'il a changé, copie /pi/f<n mod 8 en 8
+    # chiffres hexa>.raw : anneau de 8 noms que le Pi remplace par renommage (fichier complet), une image n'étant
+    # remplacée que 8 images plus tard (pi/video/flux_video.sh). Vers
+    # /PORTAL_RAMDISK_CACHE/smeg_<a|b>.raw (noms alternés : le SMEG ignore un chemin déjà affiché), par
+    # open/read/write/close et un tampon de 64 Ko (pas copy() : il écrit sur la console à chaque image),
+    # puis dépose le message « fond RAW 800x360 » (chemin local) dans l'emplacement libre et lève le drapeau.
+    # NB : jamais « addi rX, r0, n » (r0 en base = constante 0 en PowerPC : compteurs figés à 1, piège du 11/12).
+    # Mesures (lisibles au shell) : P+28 = images copiées, P+32 = durée de la dernière copie en tops (500/s),
+    # P+36 = dernier numéro lu dans /pi/n, P+40 = identifiant de la tâche, P+24/P+20 = dernière étape
+    # (1 ouverture source, 2 ouverture destination, 3 lecture, 4 écriture) et sa valeur de retour.
+    # L'IHM ne lit JAMAIS à travers NFS (cause des coupures réseau en voiture, 11/12) : seule cette tâche le fait.
+    def loin(a):   # appel d'une fonction du noyau (à plus de 32 Mo : pas de « bl » direct)
+        return 'lis r12, %#x\n    ori r12, r12, %#x\n    mtctr r12\n    bctrl' % (a >> 16, a & 0xffff)
+    COPIEUR = CAVE4 = (CAVE3 + 0x200 + 15) & ~15
+    DATA = CAVE4 + 0x400
+    sys.path.insert(0, os.path.join(HERE, '..', '..', 'pi', 'test_nfs'))
+    import msg_video
+    def cz(t, n): b = t.encode() + b'\0'; assert len(b) <= n; return b + b'\0' * (n - len(b))
+    ma = msg_video.message('/PORTAL_RAMDISK_CACHE/smeg_a.raw'); mb = msg_video.message('/PORTAL_RAMDISK_CACHE/smeg_b.raw')
+    data = (cz('192.168.0.2', 16) + cz('/tmp/nfs', 16) + cz('/pi', 16) + cz('/pi/n', 16)
+            + cz('/PORTAL_RAMDISK_CACHE/smeg_a.raw', 48) + cz('/PORTAL_RAMDISK_CACHE/smeg_b.raw', 48) + cz('tSmegCp', 16))
+    assert len(data) == 176
+    for m in (ma, mb): assert len(m) <= 124; data += struct.pack('>I', len(m)) + m + b'\0' * (124 - len(m))
+    DHI, DLO = DATA >> 16, DATA & 0xffff
+    if COPIE:
+        SPAWN = '''    lwz r0, 40(r26)
+    cmpwi r0, 0
+    bne d_minuteur
+    lis r3, {DHI:#x}
+    ori r3, r3, {DLO:#x}
+    addi r3, r3, 160
+    li r4, 200
+    li r5, 0
+    lis r6, 1
+    lis r7, {CHI:#x}
+    ori r7, r7, {CLO:#x}
+    mr r8, r26
+    {LOIN_SPAWN}
+    stw r3, 40(r26)'''.format(LOIN_SPAWN=loin(0x005887bc), DHI=DHI, DLO=DLO, CHI=COPIEUR >> 16, CLO=COPIEUR & 0xffff)
+    else:
+        SPAWN = ''
+    a3 = re.sub(r'\br(\d{1,2})\b', r'\1', ASM3.format(**globals()))
+    code3, _ = ks.asm(a3, CAVE3)
+    code3 = bytearray(code3)
+    C3 = {0xdead0002: (STARTTIMER, 1), 0xdead0003: (CTOR, 1), 0xdead0004: (ORIG, 1), 0xdead0005: (DTOR, 1),
+          }
+    for o in range(0, len(code3), 4):
+        w = struct.unpack('>I', code3[o:o + 4])[0]
+        if w in C3: code3[o:o + 4] = br(CAVE3 + o, *C3[w])
+    code3 = bytes(code3)
+    assert all(struct.unpack('>I', code3[o:o + 4])[0] >> 16 != 0xdead for o in range(0, len(code3), 4))
+    MINUTEUR = CAVE3 + len(ks.asm(a3.split('\nminuteur:')[0] + '\n', CAVE3)[0])   # adresse de l'étiquette minuteur
+    assert code3[MINUTEUR - CAVE3:MINUTEUR - CAVE3 + 8] == bytes.fromhex('3d20036e') + code3[MINUTEUR - CAVE3 + 4:MINUTEUR - CAVE3 + 8]
+    assert CAVE3 >= TAB + len(tab) and CAVE3 + len(code3) <= CAVE + 5352, (hex(CAVE3), len(code3))
+    assert CAVE3 + len(code3) <= CAVE4, len(code3)
+    P3 = [{'addr': '%08x' % CAVE3, 'orig': rd(CAVE3, len(code3)).hex(), 'new': code3.hex(), 'note': 'minuteur (code)'}]
+    if COPIE:
+        F = dict(NFSMOUNT=0x0047957c, OPEN=0x00490808, READ=0x00490074, WRITE=0x004900a0, CLOSE=0x0048ff80,
+                 DELAY=0x00589b6c, MALLOC=0x00272f34, MEMCPY=0x002cb648)
+        ASM4 = r'''
+copieur:
+    stwu r1, -0x80(r1)
+    mflr r0
+    stw r0, 0x84(r1)
+    stmw r23, 0x5c(r1)
+    mr r31, r3
+    lis r28, {DHI:#x}
+    ori r28, r28, {DLO:#x}
+    li r30, -1
+    li r29, 0
+    lis r3, 1
+    .long 0xdead0106
+    mr. r25, r3
+    beq c_fin
+c_monter:
+    mr r3, r28
+    addi r4, r28, 16
+    addi r5, r28, 32
+    .long 0xdead0100
+c_attente:
+    li r3, 5
+    .long 0xdead0105
+    lwz r0, 60(r31)
+    cmpwi r0, 0
+    bne c_attente
+    addi r3, r28, 48
+    li r4, 0
+    li r5, 0
+    .long 0xdead0101
+    cmpwi r3, 0
+    bge c_ouvert
+    li r3, 2500
+    .long 0xdead0105
+    b c_monter
+c_ouvert:
+    mr r27, r3
+    addi r4, r31, 36
+    li r5, 4
+    .long 0xdead0102
+    mr r24, r3
+    stw r3, 12(r31)
+    mr r3, r27
+    .long 0xdead0104
+    cmpwi r24, 4
+    bne c_attente
+    lwz r23, 36(r31)
+    stw r30, 16(r31)
+    cmpw r23, r30
+    beq c_attente
+    li r0, 5
+    stw r0, 24(r31)
+    .long 0xdead0108
+    stw r3, 0x30(r1)
+    lis r12, 0x2f70
+    ori r12, r12, 0x692f
+    stw r12, 0x10(r1)
+    li r12, 0x66
+    stb r12, 0x14(r1)
+    addi r10, r1, 0x14
+    andi. r11, r23, 7
+    li r9, 8
+    mtctr r9
+c_hexa:
+    rotlwi r11, r11, 4
+    andi. r12, r11, 15
+    cmplwi r12, 10
+    blt c_chiffre
+    addi r12, r12, 0x27
+c_chiffre:
+    addi r12, r12, 0x30
+    stbu r12, 1(r10)
+    bdnz c_hexa
+    li r12, 0x2e
+    stbu r12, 1(r10)
+    li r12, 0x72
+    stbu r12, 1(r10)
+    li r12, 0x61
+    stbu r12, 1(r10)
+    li r12, 0x77
+    stbu r12, 1(r10)
+    li r12, 0
+    stbu r12, 1(r10)
+    addi r3, r1, 0x10
+    li r4, 0
+    li r5, 0
+    .long 0xdead0101
+    stw r3, 20(r31)
+    li r0, 1
+    stw r0, 24(r31)
+    mr. r27, r3
+    blt c_attente
+    mulli r0, r29, 48
+    addi r3, r28, 64
+    add r3, r3, r0
+    li r4, 0x602
+    li r5, 0x1ff
+    .long 0xdead0101
+    stw r3, 20(r31)
+    li r0, 2
+    stw r0, 24(r31)
+    mr. r26, r3
+    bge c_boucle
+    mr r3, r27
+    .long 0xdead0104
+    b c_attente
+c_boucle:
+    mr r3, r27
+    mr r4, r25
+    lis r5, 1
+    .long 0xdead0102
+    stw r3, 20(r31)
+    li r0, 3
+    stw r0, 24(r31)
+    mr. r24, r3
+    ble c_fini
+    mr r3, r26
+    mr r4, r25
+    mr r5, r24
+    .long 0xdead0103
+    stw r3, 20(r31)
+    li r0, 4
+    stw r0, 24(r31)
+    cmpw r3, r24
+    beq c_boucle
+    li r24, -1
+c_fini:
+    mr r3, r26
+    .long 0xdead0104
+    mr r3, r27
+    .long 0xdead0104
+    cmpwi r24, 0
+    bne c_attente
+    li r0, 0
+    stw r0, {SLOT_LIBRE}(r31)
+    mulli r0, r29, 128
+    addi r24, r28, 176
+    add r24, r24, r0
+    addi r3, r31, {SLOT_LIBRE8}
+    addi r4, r24, 4
+    lwz r5, 0(r24)
+    .long 0xdead0107
+    li r0, 16
+    stw r0, {SLOT_LIBRE4}(r31)
+    lwz r0, 0(r24)
+    stw r0, {SLOT_LIBRE}(r31)
+    li r0, 1
+    stw r0, 60(r31)
+    lwz r9, 28(r31)
+    addi r9, r9, 1
+    stw r9, 28(r31)
+    .long 0xdead0108
+    lwz r0, 0x30(r1)
+    subf r3, r0, r3
+    stw r3, 32(r31)
+    mr r30, r23
+    xori r29, r29, 1
+    b c_attente
+c_fin:
+    lmw r23, 0x5c(r1)
+    lwz r0, 0x84(r1)
+    mtlr r0
+    addi r1, r1, 0x80
+    blr
+'''
+        for k, a in {0xdead0100: F['NFSMOUNT'], 0xdead0101: F['OPEN'], 0xdead0102: F['READ'], 0xdead0103: F['WRITE'],
+                     0xdead0104: F['CLOSE'], 0xdead0105: F['DELAY'], 0xdead0106: F['MALLOC'], 0xdead0107: F['MEMCPY'],
+                     0xdead0108: TICKGET}.items():
+            ASM4 = ASM4.replace('.long %#x' % k, loin(a))
+        a4 = re.sub(r'\br(\d{1,2})\b', r'\1', ASM4.format(**globals()))
+        code4, _ = ks.asm(a4, CAVE4)
+        code4 = bytearray(code4)
+        code4 = bytes(code4)
+        assert all(struct.unpack('>I', code4[o:o + 4])[0] >> 16 != 0xdead for o in range(0, len(code4), 4))
+        assert CAVE4 + len(code4) <= DATA and DATA + len(data) <= CAVE + 5352, (len(code4), hex(DATA + len(data)))
+        P3 = [{'addr': '%08x' % DATA, 'orig': rd(DATA, len(data)).hex(), 'new': data.hex(), 'note': 'copieur (données)'},
+              {'addr': '%08x' % CAVE4, 'orig': rd(CAVE4, len(code4)).hex(), 'new': code4.hex(), 'note': 'copieur (code)'}] + P3
+    P3_BR = [{'addr': '%08x' % TIMEREVENT, 'orig': '4e800020', 'new': br(TIMEREVENT, MINUTEUR, 0).hex(),
+              'note': 'QObject::timerEvent -> minuteur (%d ms)' % PERIODE}]
+P = P3 + [{'addr': '%08x' % CAVE, 'orig': rd(CAVE, len(code)).hex(), 'new': code.hex(), 'note': 'crochet bandeau (code)'},
      {'addr': '%08x' % TAB, 'orig': rd(TAB, len(tab)).hex(), 'new': tab.hex(), 'note': 'table (appli<<16|fen, instance, instance bandeau)'},
      # le branchement en DERNIER (le code doit être en place avant)
      {'addr': '%08x' % CAVE2, 'orig': rd(CAVE2, len(code2)).hex(), 'new': code2.hex(), 'note': 'crochet touches bandeau (code)'},
      {'addr': '%08x' % TTAB, 'orig': rd(TTAB, len(ttab)).hex(), 'new': ttab.hex(), 'note': 'table touches (instance bandeau, instance écran clim 21/0)'},
      {'addr': '%08x' % SMG, 'orig': rd(SMG, 4).hex(), 'new': hook.hex(), 'note': 'SendMessageToGUI -> crochet bandeau'},
      {'addr': '%08x' % TOUCH, 'orig': rd(TOUCH, 4).hex(), 'new': hook2.hex(), 'note': 'SendTouchMessageToEH -> crochet touches'}]
-out = os.path.join(HERE, 'hook_%s.json' % THEME)
+if MIN: P = P + P3_BR       # branchement du minuteur en tout dernier
+out = os.path.join(HERE, 'hook_%s%s.json' % (THEME, ('_video' if COPIE else '_minuteur') if MIN else ''))
 json.dump(P, open(out, 'w'), indent=1)
-print(out, len(code), 'o de code,', NENT, 'correspondances, cache', TAILLE, 'o')
+print(out, len(code), 'o de code,', NENT, 'correspondances, cache', TAILLE, 'o', ('; minuteur %d o @%x, battement @%x' % (len(code3), CAVE3, MINUTEUR)) if MIN else '')
 if '-d' in sys.argv:
     from capstone import Cs, CS_ARCH_PPC, CS_MODE_32, CS_MODE_BIG_ENDIAN
     md = Cs(CS_ARCH_PPC, CS_MODE_32 | CS_MODE_BIG_ENDIAN)

@@ -31,6 +31,7 @@ public class WazeService extends Service {
     /** Barre forcée (réglage « force_nav », défaut NON : sous HyperOS, un écran virtuel avec décorations système vide la barre d'état du téléphone (vu le 11/12 et le 07/12)) : écran virtuel plus haut de NAV_PAD lignes, la
      *  barre de navigation y est toujours affichée en bas, et l'image envoyée n'en garde que les 480 du haut. */
     static final int NAV_PAD = 48;
+    static final int RAW_H = 360;           // hauteur du widget vidéo du SMEG (fenêtre 8/62, instance 7900)
     /** Port figé 8080 (URL du patch SMEG). Par défaut (réglables dans l'appli, 07/12) : JPEG 35, image envoyée en 640 px de large
      *  (11 Ko au lieu de 18-22 Ko à 50/800 : moins à passer par le Bluetooth, agrandie par le SMEG). */
     static final int PORT = 8080, QUALITY = 35, OUT_W = 640;
@@ -140,13 +141,19 @@ public class WazeService extends Service {
             int q = sp.getInt("quality", QUALITY), ow = sp.getInt("out_w", OUT_W);
             int fps = getSharedPreferences(MainActivity.PREFS, MODE_PRIVATE).getInt("fps", 10);
             boolean forceNav = sp.getBoolean("force_nav", false);
-            int vh = forceNav ? VD_H + NAV_PAD : VD_H;
-            Object[] r = c.start(VD_W, vh, VD_DPI, CROP_H, q, fps, COMPONENT, ow, forceNav);
+            // Format 1 = RAW (voie GPU) : image 800x360 brute (taille du widget vidéo du SMEG, message 0x27),
+            // écran virtuel de 360 lignes (Waze s'y met en page, pas de déformation), ni réduction ni JPEG.
+            boolean rawFmt = sp.getInt("format", 0) == 1;
+            int crop = rawFmt ? RAW_H : CROP_H;
+            if (rawFmt) { q = 0; ow = VD_W; }
+            int vh = (rawFmt ? RAW_H : VD_H) + (forceNav ? NAV_PAD : 0);
+            Object[] r = c.start(VD_W, vh, VD_DPI, crop, q, fps, COMPONENT, ow, forceNav);
             displayId = (Integer) r[0];
             client = c;
             source.setClient(c);
             state = "écran virtuel " + displayId + " (" + VD_W + "x" + vh + (forceNav ? ", barre forcée hors image" : "")
-                    + "), image envoyée " + ow + " px de large, JPEG " + q + ", Waze : " + r[1];
+                    + "), image envoyée " + ow + " px de large, " + (rawFmt ? "RAW RGB565 800x" + RAW_H + " (/frame.raw)" : "JPEG " + q)
+                    + ", Waze : " + r[1];
             Log.i(WazeService.TAG, state);
             Journal.log(state);
             startTetherWatch(c);
