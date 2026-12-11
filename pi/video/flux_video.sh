@@ -11,6 +11,10 @@
 # Variables : TEL (adresse du téléphone, sinon même recherche que le relais 8080), NFSD, IPS (images/s max).
 NFSD=${NFSD:-/tmp/nfs}; IPS=${IPS:-10}; LOG=${LOG:-/tmp/flux_video.log}
 mkdir -p $NFSD; chmod 755 $NFSD
+# FENÊTRE DU MIRROR (bandeau + widget vidéo 7900) : la tâche tSmegCp lit /pi/fen_<signature du thème>.bin
+# (fen_00edf908.bin = GRAPHIC, fen_0130b050.bin = ELLIPTIC ; générés par emu/gui/build_bandeau.py, non publiés car
+# tirés du thème) et l'installe EN RAM (bloc + table des fenêtres de l'IHM) avant la 1re ouverture du mirror.
+cp "$(dirname "$0")"/fen_*.bin $NFSD/ 2>/dev/null && chmod 644 $NFSD/fen_*.bin
 # partage NFS (lecture seule) ; même configuration que test_video.sh
 echo "$NFSD (ro,no_root_squash,insecure)" > /tmp/exports
 pgrep -x rpcbind >/dev/null || rpcbind

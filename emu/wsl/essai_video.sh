@@ -22,7 +22,9 @@ P = json.load(open('/mnt/c/SMEG/emu/patches/ram_bandeau_video.json'))
 for p in P: p['addr'] = '%08x' % (int(p['addr'], 16) - 0x0a1cac78 + b)
 json.dump(P, open('/tmp/video_boot.json', 'w'))
 PY
-  echo "06c : $(python3 $W/ecrit_ram.py $S/ram_06c_attendus.json | grep -c OK)/28, fenêtre : $(python3 $W/ecrit_ram.py /tmp/video_boot.json | grep -c OK)/9"
+  echo "06c : $(python3 $W/ecrit_ram.py $S/ram_06c_attendus.json | grep -c OK)/28"
+  # FENETRE=0 : pas de fenêtre écrite sur place (essai de la fenêtre installée par la tâche tSmegCp / le shell)
+  [ "${FENETRE:-1}" = 1 ] && echo "fenêtre : $(python3 $W/ecrit_ram.py /tmp/video_boot.json | grep -c OK)/9"
   sleep 60
   HOSTFWD="tcp:127.0.0.1:2323-192.168.0.1:23" bash $W/brancher_eem.sh >/dev/null 2>&1; sleep 10; bash $W/brancher_eem.sh --etat 2>&1 | grep -c usb-eem
   ;;

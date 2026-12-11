@@ -457,7 +457,7 @@ minuteur:
     def loin(a):   # appel d'une fonction du noyau (à plus de 32 Mo : pas de « bl » direct)
         return 'lis r12, %#x\n    ori r12, r12, %#x\n    mtctr r12\n    bctrl' % (a >> 16, a & 0xffff)
     COPIEUR = CAVE4 = (CAVE3 + 0x200 + 15) & ~15
-    DATA = CAVE4 + 0x400
+    DATA = CAVE4 + 0x500
     sys.path.insert(0, os.path.join(HERE, '..', '..', 'pi', 'test_nfs'))
     import msg_video
     def cz(t, n): b = t.encode() + b'\0'; assert len(b) <= n; return b + b'\0' * (n - len(b))
@@ -518,6 +518,8 @@ copieur:
     mr. r25, r3
     beq c_fin
 c_monter:
+    li r0, 0
+    stw r0, 0x38(r1)
     mr r3, r28
     addi r4, r28, 16
     addi r5, r28, 32
@@ -528,6 +530,78 @@ c_attente:
     lwz r0, 60(r31)
     cmpwi r0, 0
     bne c_attente
+    lis r9, 0x036d
+    lwz r24, 0x3880(r9)
+    cmpwi r24, 0
+    beq c_lire_n
+    lwz r26, 0x10(r24)
+    cmpwi r26, 0
+    beq c_lire_n
+    lwz r0, 0x38(r1)
+    cmpw r0, r26
+    beq c_lire_n
+    lwz r3, 0x20(r24)
+    li r4, 8
+    bl c_cherche
+    cmpwi r3, 0
+    beq c_lire_n
+    lwz r3, 0x14(r3)
+    li r4, 62
+    bl c_cherche
+    cmpwi r3, 0
+    beq c_lire_n
+    addi r27, r3, 0x10
+    stw r26, 0x38(r1)
+    lis r12, 0x2f70
+    ori r12, r12, 0x692f
+    stw r12, 0x10(r1)
+    lis r12, 0x6665
+    ori r12, r12, 0x6e5f
+    stw r12, 0x14(r1)
+    lis r12, 0x2e62
+    ori r12, r12, 0x696e
+    stw r12, 0x20(r1)
+    li r12, 0
+    stb r12, 0x24(r1)
+    lwz r11, 0(r26)
+    addi r10, r1, 0x17
+    li r9, 8
+    mtctr r9
+cf_hexa:
+    rotlwi r11, r11, 4
+    andi. r12, r11, 15
+    cmplwi r12, 10
+    blt cf_chiffre
+    addi r12, r12, 0x27
+cf_chiffre:
+    addi r12, r12, 0x30
+    stbu r12, 1(r10)
+    bdnz cf_hexa
+    addi r3, r1, 0x10
+    li r4, 0
+    li r5, 0
+    .long 0xdead0101
+    mr. r23, r3
+    blt c_lire_n
+    mr r4, r25
+    lis r5, 1
+    .long 0xdead0102
+    mr r24, r3
+    mr r3, r23
+    .long 0xdead0104
+    cmpwi r24, 64
+    blt c_lire_n
+    mr r3, r24
+    .long 0xdead0106
+    mr. r23, r3
+    beq c_lire_n
+    mr r4, r25
+    mr r5, r24
+    .long 0xdead0107
+    subf r0, r26, r23
+    stw r0, 0(r27)
+    stw r23, 0x3c(r1)
+c_lire_n:
     addi r3, r28, 48
     li r4, 0
     li r5, 0
@@ -665,6 +739,31 @@ c_fin:
     lwz r0, 0x84(r1)
     mtlr r0
     addi r1, r1, 0x80
+    blr
+c_cherche:
+    cmpwi r3, 0
+    beq cc_rien
+    lwz r5, 4(r3)
+    li r6, 64
+    mtctr r6
+cc_boucle:
+    cmpw r5, r3
+    beq cc_rien
+    lwz r6, 0xc(r5)
+    cmpw r6, r4
+    beq cc_ok
+    blt cc_droite
+    lwz r5, 0(r5)
+    bdnz cc_boucle
+    b cc_rien
+cc_droite:
+    lwz r5, 8(r5)
+    bdnz cc_boucle
+cc_rien:
+    li r3, 0
+    blr
+cc_ok:
+    mr r3, r5
     blr
 '''
         for k, a in {0xdead0100: F['NFSMOUNT'], 0xdead0101: F['OPEN'], 0xdead0102: F['READ'], 0xdead0103: F['WRITE'],

@@ -123,10 +123,23 @@ while true; do
           carte_rw; cp /tmp/test_video.txt "$TVN"; carte_ro ) &
       fi
       [ "$TD" = 1 ] && test_debit_debut
+      # EN VOITURE : Wi-Fi du Pi coupé (sous-tensions quand le Pi n'est alimenté que par le SMEG ; le téléphone
+      # est en USB, le PC en Ethernet) ; rallumé à la perte du SMEG.
+      if [ ! -f /tmp/wifi_coupe ]; then
+        touch /tmp/wifi_coupe; rc-service wpa_supplicant stop >/dev/null 2>&1; ip link set wlan0 down 2>/dev/null
+        journal "Wi-Fi coupé (SMEG branché)"
+      fi
+      # FLUX VIDÉO (SMEG flashé avec le crochet --minuteur --copie) : si video/ACTIF existe, flux_video.sh (images
+      # RAW du téléphone + fenêtre du mirror dans le partage NFS) lancé une fois par démarrage du Pi.
+      if [ -f "$CARD/video/ACTIF" ] && ! pgrep -f "[f]lux_video.sh" >/dev/null; then
+        sh "$CARD/video/flux_video.sh" >/dev/null 2>&1 &
+        journal "flux vidéo lancé"
+      fi
       if moniteur; then done=1; else sleep 5; fi   # bips envoyés dès la 1re lecture réussie
     fi
   else
     [ "$done" = 1 ] && { led_trig mmc0; journal "SMEG perdu"; [ "$TD" = 1 ] && test_debit_fin; }
+    [ -f /tmp/wifi_coupe ] && { rm -f /tmp/wifi_coupe; ip link set wlan0 up 2>/dev/null; rc-service wpa_supplicant start >/dev/null 2>&1; journal "Wi-Fi rallumé"; }
     done=0
   fi
   sleep 5
