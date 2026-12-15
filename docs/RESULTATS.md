@@ -3,6 +3,32 @@
 Toutes les images sont des **captures de l'émulateur** (QEMU, firmware SMEG+ 5.43.A.R2, profil Citroën C4 Picasso II). Il n'y a aucune photo de voiture. Le firmware n'est pas fourni : chacun utilise son propre paquet de mise à jour.
 
 
+## ✅ Vidéo native « voie GPU » dans la vraie voiture (paquet du 2026-12-11, essai du 2026-12-15)
+
+**Résultat :** Waze s'affiche dans le mirror du SMEG, avec le bandeau natif (radio, température extérieure, heure) en bas. Les images sont dessinées par le moteur graphique du SMEG lui-même, sans passer par le navigateur web.
+
+**Le chemin d'une image :** le téléphone produit l'image (SmegMirror en mode RAW, RGB565 800x360). Le Pi la récupère par le partage USB du téléphone et la dépose dans un partage NFS. La tâche ajoutée au SMEG (`tSmegCp`) la copie en RAM. Le minuteur ajouté dans l'IHM l'envoie ensuite au widget vidéo.
+
+**Ce qui a été vérifié après le flash :** le crochet est lu depuis la mémoire flash (3 mots conformes), la tâche `tSmegCp` est lancée et le minuteur bat. Le thème actif de la voiture est ELLIPTIC.
+
+**Débit mesuré sur 66 s :**
+
+| Mesure | Valeur |
+|---|---|
+| Images copiées par le SMEG | 35 |
+| Images envoyées à l'écran | 35 |
+| Images par seconde | 0,53 |
+| Durée d'une copie dans le SMEG | 368 ms (capacité d'environ 2,7 images/s) |
+
+Le facteur limitant est la liaison téléphone → Pi : le partage USB (RNDIS) débite environ 380 Ko/s, soit 1,5 s par image brute de 576 Ko. Le SMEG, lui, suit sans peine.
+
+**Problèmes constatés, à corriger :**
+- **Pas de tactile sur la vidéo native.** Les appuis passaient par la page web, qui est désormais recouverte par la fenêtre native.
+- **Le flux du Pi demandait une image *nouvelle*** (`?wait=1`). Avec l'écran de Waze immobile, aucune image n'arrivait. Contourné pendant l'essai.
+- **Le Pi ne redemande pas d'adresse DHCP** quand le téléphone se reconnecte en USB.
+- **En mode RAW, SmegMirror sert de l'image brute à la page web**, qui l'attend en JPEG : le navigateur affiche une icône d'image cassée.
+- **La liaison USB entre le Pi et le SMEG tombe régulièrement**, avec le Pi alimenté par le seul SMEG et des sous-tensions. Elle se rétablit en relançant la liaison côté Pi.
+
 ## Paquet C4 du 2026-12-06 et essai « en direct » (2026-12-07)
 
 Retours de l'essai en voiture du week-end corrigés dans le paquet `c4_complet_2026-12-06.json` (26 patchs),
