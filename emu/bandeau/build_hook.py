@@ -41,6 +41,13 @@ for role, wins in src.items():
             table.append(((a << 16) | w, int(old), new))
 # station radio : fenêtre 10/17, instance 2000, action 2 (« 87.50 MHz », sondé en QEMU) -> même champ que 3/58
 table.append(((10 << 16) | 17, 2000, list(inst['radio'].values())[0]))
+# logo de la station (18/12) : écrans radio FM/AM/DAB 10/9, 10/10, 10/11, instance 1500, action 0x11 (image du thème,
+# 1504 = logo générique sans RDS, accepté pour le seul widget logo) ou 0x13 (chemin du PNG,
+# « …/logo/Large/… » 280 px) -> widget logo du bandeau ; le chemin est réécrit en « …/logo/Small/… » (48 px, même
+# longueur) le temps de l'envoi vers 8/62 (et dans le cache), puis remis tel quel pour l'écran radio (LOGO_AVANT/APRES).
+if 'logo' in inst:
+    for w in (9, 10, 11):
+        table.append(((10 << 16) | w, 1500, list(inst['logo'].values())[0]))
 # EMPLACEMENT LIBRE (dernier du cache, jamais rempli par le crochet : clé 0xffffffff impossible) : un message
 # déposé là par le shell (telnet) est rejoué vers 8/62 comme les autres -> essai « voie GPU A » : action 0x13/0x27
 # (fond = fichier .pvr/.raw) vers le widget vidéo 7900. Adresse : *dr_test_api + 64 + 256*(NENT-1).
@@ -133,8 +140,7 @@ boucle:
     lwz r9, 4(r11)
     cmpw r9, r24
     bne suivant
-    lwz r0, 8(r27)
-    cmpwi r0, 2
+    .long 0xdead0002
     bne sortie
     lwz r9, 8(r11)
     lwz r8, 0(r27)
@@ -172,6 +178,7 @@ pas_cache:
     li r5, 8
     mr r6, r28
     bl orig
+    .long 0xdead0003
     lwz r0, 0x50(r1)
     stw r0, 0x120(r28)
     lwz r0, 0x48(r1)
@@ -276,7 +283,116 @@ def br(src, dst, lk):   # keystone encode mal les sauts longs : calculés ici
     assert -(1 << 25) <= d < (1 << 25)
     return struct.pack('>I', 0x48000000 | (d & 0x3fffffc) | lk)
 CAVE3 = (TAB + 12 * (NENT + 1) + 15) & ~15          # après la table (calculée plus bas, même taille)
-CIBLES = {0xdead0000: (SMG + 4, 0), 0xdead0001: (CAVE3, 1)}
+# sous-programmes du logo (18/12), dans la zone libre après le sous-programme clim (CAVE+0xe04..+0xea0)
+LOGO_AVANT = CAVE + 0xec0
+ASM_LOGO = r"""
+logo_avant:
+    li r12, 0
+    stw r12, 0x54(r1)
+    lwz r0, 8(r27)
+    cmpwi r0, 2
+    beqlr
+    cmpwi r0, 0x11
+    bne l13
+    lwz r12, 8(r11)
+    cmpwi r12, {LOGO_INST}
+    blr
+l13:
+    cmpwi r0, 0x13
+    bnelr
+    lwz r8, 16(r27)
+    addi r7, r27, 20
+    add r8, r7, r8
+    addi r8, r8, -10
+lb:
+    cmplw r7, r8
+    bgt lfin
+    lhz r12, 0(r7)
+    cmpwi r12, 0x4c
+    bne ls
+    lhz r12, 2(r7)
+    cmpwi r12, 0x61
+    bne ls
+    lhz r12, 4(r7)
+    cmpwi r12, 0x72
+    bne ls
+    lhz r12, 6(r7)
+    cmpwi r12, 0x67
+    bne ls
+    lhz r12, 8(r7)
+    cmpwi r12, 0x65
+    bne ls
+    stw r7, 0x54(r1)
+    li r12, 0x53
+    sth r12, 0(r7)
+    li r12, 0x6d
+    sth r12, 2(r7)
+    li r12, 0x61
+    sth r12, 4(r7)
+    li r12, 0x6c
+    sth r12, 6(r7)
+    sth r12, 8(r7)
+    b lfin
+ls:
+    addi r7, r7, 2
+    b lb
+lfin:
+    cmpw r0, r0
+    blr
+logo_apres:
+    lwz r7, 0x54(r1)
+    cmpwi r7, 0
+    beqlr
+    li r12, 0x4c
+    sth r12, 0(r7)
+    li r12, 0x61
+    sth r12, 2(r7)
+    li r12, 0x72
+    sth r12, 4(r7)
+    li r12, 0x67
+    sth r12, 6(r7)
+    li r12, 0x65
+    sth r12, 8(r7)
+    blr
+"""
+_ks = keystone.Ks(keystone.KS_ARCH_PPC, keystone.KS_MODE_PPC32 | keystone.KS_MODE_BIG_ENDIAN)
+LOGO_INST = list(inst['logo'].values())[0] if 'logo' in inst else 0x7fff
+code_logo = bytes(_ks.asm(re.sub(r'\br(\d{1,2})\b', r'\1', ASM_LOGO.format(LOGO_INST=LOGO_INST)), LOGO_AVANT)[0])
+LOGO_APRES = LOGO_AVANT + 4 * (ASM_LOGO.split('logo_apres:')[0].count('\n    '))
+assert code_logo[LOGO_APRES - LOGO_AVANT:LOGO_APRES - LOGO_AVANT + 4] == bytes.fromhex('80e10054'), 'logo_apres mal placé'
+assert LOGO_AVANT + len(code_logo) <= CAVE + 5352
+
+# Écran clim caché (18/12) : C_HMI_DisplayScreen::HandleTouchMess @026a4578 ignore un appui si l'écran n'est pas
+# affiché (état != 3) et compare sa fenêtre (+0x40, -1 quand caché) : les boutons ◀ ▶ du bandeau, remappés vers la clim,
+# arrivaient à l'appli clim (HandleTouchMessage 024e7b00) mais jamais à C_HMI_CLIMATE_F1_Z0::HandleTouchEvent.
+# 0x026a45c8 (cmpwi cr7,r0,3) -> b CLIM_CACHE : affiché -> chemin d'origine ; caché ET objet = C_HMI_CLIMATE_F1_Z0
+# (vtable 0x032b8540) -> appel direct de HandleTouchEvent (0x026a463c) ; sinon refus d'origine. Seul l'écran clim
+# principal est concerné ; les appuis vers un écran caché ne viennent que du bandeau.
+TM_CMP = 0x026a45c8
+CLIM_CACHE = 0x02d6e280
+assert rd(TM_CMP, 8) == bytes.fromhex('2f800003409e00dc')
+ASM_CC = """
+    cmpwi cr7, r0, 3
+    beq cr7, cc_retour
+    lwz r9, 0x18(r31)
+    lwz r9, 0(r9)
+    lis r0, 0x032b
+    ori r0, r0, 0x8540
+    cmpw cr7, r9, r0
+    beq cr7, cc_direct
+cc_retour:
+    .long 0xdead0007
+cc_direct:
+    .long 0xdead0008
+"""
+_cc = bytearray(_ks.asm(re.sub(r'\br(\d{1,2})\b', r'\1', ASM_CC), CLIM_CACHE)[0])
+for o in range(0, len(_cc), 4):
+    w = struct.unpack('>I', _cc[o:o + 4])[0]
+    if w == 0xdead0007: _cc[o:o + 4] = br(CLIM_CACHE + o, TM_CMP + 4, 0)
+    if w == 0xdead0008: _cc[o:o + 4] = br(CLIM_CACHE + o, 0x026a463c, 0)
+code_cc = bytes(_cc)
+assert CLIM_CACHE + len(code_cc) <= CAVE + 5352
+CIBLES = {0xdead0000: (SMG + 4, 0), 0xdead0001: (CAVE3, 1), 0xdead0002: (LOGO_AVANT, 1), 0xdead0003: (LOGO_APRES, 1)}
 for o in range(0, len(code), 4):
     w = struct.unpack('>I', code[o:o + 4])[0]
     if w in CIBLES: code[o:o + 4] = br(CAVE + o, *CIBLES[w])
@@ -298,7 +414,7 @@ TTAB_HI, TTAB_LO = TTAB >> 16, TTAB & 0xffff
 assert len(code) <= CAVE2 - CAVE, len(code)
 tt = [(inst['temp_plus'] and list(inst['temp_plus'].values())[0], 1500),
       (list(inst['temp_moins'].values())[0], 500),
-      (list(inst['auto'].values())[0], 6500),
+      (list(inst.get('auto', {'6500': 7300}).values())[0], 6500),
       (7400, 5000), (7500, 5500)]
 ASM2 = r"""
     cmpwi r4, 62
@@ -314,9 +430,8 @@ t_boucle:
     cmpw r12, r7
     bne t_suiv
     lwz r7, 4(r11)
-    li r4, 0
     li r5, 21
-    b t_fin
+    b {CLIM:#x}
 t_suiv:
     addi r11, r11, 8
     b t_boucle
@@ -324,7 +439,71 @@ t_fin:
     stwu r1, -0x1d0(r1)
     .long 0xdead0000
 """
+# Écran clim de destination : PAS toujours 0. Chaque gestionnaire de C_HMI_CLIMATE_F1_Z0::HandleTouchEvent
+# (choisi par Z0+0x58 = écran clim courant) n'accepte qu'une touche venue de SON écran (RFTA_ZO 0, RFT_ZO 1,
+# RFTA_MONO 2, RFT_MONO 5…). Z0+0x58 vaut -1 tant que l'écran clim n'a pas été affiché depuis le démarrage.
+# ⚠ NE PAS appeler GetCurrentScreenId ici : il interroge le serveur clim par DBus (synchrone) depuis la tâche de
+# l'IHM -> IHM bloquée (constaté en QEMU le 11/12 : minuteur figé). Sous-programme CLIM, SANS AUCUN APPEL :
+#   écran = *(F1 + 0x7c) si >= 0 (F1 = *C_HMI_CLIMATE_F1::m_p_class_instance 0x036d40b8 ; Z0 = F1+0x24) ;
+#   sinon calculé comme GetCurrentScreenId : cfg = *( *C_BCM_CLIM::m_pInstance (0x03677944) + 0x84 ) ;
+#   config = GetClimConfig (cfg+4 = 2 -> 3 - (cfg+8 == 0) ; 3 -> 5 - (cfg+8 == 0) ; sinon (cfg+4 == 1)) ;
+#   écran = [4, 3, 5, 1, 2, 0][config] (table de sauts @032b2f40) ; 1 si inconnu (valeur par défaut du firmware).
+# Seuls r0, r4, r9-r12 sont modifiés ; retour en t_fin.
+CLIM = CAVE + 0xe04
 a2 = re.sub(r'\br(\d{1,2})\b', r'\1', ASM2.format(**globals()))
+_c2 = bytes(ks.asm(a2, CAVE2)[0]); T_FIN = CAVE2 + _c2.index(bytes.fromhex('9421fe30'))   # t_fin = stwu r1,-0x1d0(r1)
+assert T_FIN % 4 == 0
+ASM_CLIM = r"""
+    lis r12, 0x036d
+    lwz r12, 0x40b8(r12)
+    cmpwi r12, 0
+    beq k_cfg
+    lwz r4, 0x7c(r12)
+    cmpwi r4, 0
+    bge k_fin
+k_cfg:
+    li r4, 1
+    lis r12, 0x0367
+    lwz r12, 0x7944(r12)
+    cmpwi r12, 0
+    beq k_fin
+    lwz r12, 0x84(r12)
+    cmpwi r12, 0
+    beq k_fin
+    lwz r0, 4(r12)
+    lbz r11, 8(r12)
+    li r10, 0
+    cmpwi r0, 2
+    bne k_3
+    li r10, 3
+    b k_z
+k_3:
+    cmpwi r0, 3
+    bne k_1
+    li r10, 5
+    b k_z
+k_1:
+    cmpwi r0, 1
+    bne k_t
+    li r10, 1
+    b k_t
+k_z:
+    cmpwi r11, 0
+    bne k_t
+    addi r10, r10, -1
+k_t:
+    lis r9, {TH:#x}
+    ori r9, r9, {TL:#x}
+    lbzx r4, r9, r10
+k_fin:
+    b {T_FIN:#x}
+"""
+_n = len(ks.asm(re.sub(r'\br(\d{1,2})\b', r'\1', ASM_CLIM.format(T_FIN=T_FIN, TH=0, TL=0)), CLIM)[0])
+TABLE_ECRAN = CLIM + _n
+code_clim = bytes(ks.asm(re.sub(r'\br(\d{1,2})\b', r'\1', ASM_CLIM.format(T_FIN=T_FIN, TH=TABLE_ECRAN >> 16, TL=TABLE_ECRAN & 0xffff)), CLIM)[0])
+assert len(code_clim) == _n
+code_clim += bytes([4, 3, 5, 1, 2, 0, 0, 0])
+assert CLIM + len(code_clim) <= CAVE + 5352
 code2, _ = ks.asm(a2, CAVE2)
 code2 = bytearray(code2)
 for o in range(0, len(code2), 4):
@@ -783,11 +962,18 @@ cc_ok:
 P = P3 + [{'addr': '%08x' % CAVE, 'orig': rd(CAVE, len(code)).hex(), 'new': code.hex(), 'note': 'crochet bandeau (code)'},
      {'addr': '%08x' % TAB, 'orig': rd(TAB, len(tab)).hex(), 'new': tab.hex(), 'note': 'table (appli<<16|fen, instance, instance bandeau)'},
      # le branchement en DERNIER (le code doit être en place avant)
+     {'addr': '%08x' % CLIM, 'orig': rd(CLIM, len(code_clim)).hex(), 'new': code_clim.hex(), 'note': 'touches : écran clim courant (sous-programme)'},
+     {'addr': '%08x' % LOGO_AVANT, 'orig': rd(LOGO_AVANT, len(code_logo)).hex(), 'new': code_logo.hex(), 'note': 'logo radio : Large -> Small (sous-programmes)'},
+     {'addr': '%08x' % CLIM_CACHE, 'orig': rd(CLIM_CACHE, len(code_cc)).hex(), 'new': code_cc.hex(), 'note': 'clim cachée : appui du bandeau accepté (code)'},
+     {'addr': '%08x' % TM_CMP, 'orig': rd(TM_CMP, 4).hex(), 'new': br(TM_CMP, CLIM_CACHE, 0).hex(), 'note': 'DisplayScreen::HandleTouchMess -> clim cachée'},
      {'addr': '%08x' % CAVE2, 'orig': rd(CAVE2, len(code2)).hex(), 'new': code2.hex(), 'note': 'crochet touches bandeau (code)'},
      {'addr': '%08x' % TTAB, 'orig': rd(TTAB, len(ttab)).hex(), 'new': ttab.hex(), 'note': 'table touches (instance bandeau, instance écran clim 21/0)'},
      {'addr': '%08x' % SMG, 'orig': rd(SMG, 4).hex(), 'new': hook.hex(), 'note': 'SendMessageToGUI -> crochet bandeau'},
      {'addr': '%08x' % TOUCH, 'orig': rd(TOUCH, 4).hex(), 'new': hook2.hex(), 'note': 'SendTouchMessageToEH -> crochet touches'}]
 if MIN: P = P + P3_BR       # branchement du minuteur en tout dernier
+Z = sorted((int(p['addr'], 16), int(p['addr'], 16) + len(p['new']) // 2, p['note']) for p in P)
+for (a0, b0, n0), (a1, b1, n1) in zip(Z, Z[1:]):
+    assert b0 <= a1, 'chevauchement %s / %s' % (n0, n1)
 out = os.path.join(HERE, 'hook_%s%s.json' % (THEME, ('_video' if COPIE else '_minuteur') if MIN else ''))
 json.dump(P, open(out, 'w'), indent=1)
 print(out, len(code), 'o de code,', NENT, 'correspondances, cache', TAILLE, 'o', ('; minuteur %d o @%x, battement @%x' % (len(code3), CAVE3, MINUTEUR)) if MIN else '')

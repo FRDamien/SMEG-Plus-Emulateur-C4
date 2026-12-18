@@ -3,6 +3,25 @@
 Toutes les images sont des **captures de l'émulateur** (QEMU, firmware SMEG+ 5.43.A.R2, profil Citroën C4 Picasso II). Il n'y a aucune photo de voiture. Le firmware n'est pas fourni : chacun utilise son propre paquet de mise à jour.
 
 
+## L'onglet Internet devient le mirror, avec un bandeau d'après la maquette (paquet du 2026-12-18, émulateur)
+
+![Bandeau maquette](captures/bandeau_maquette_1218.png)
+
+**Le bandeau** reprend la maquette de l'utilisateur, de gauche à droite : ◀ sur fond rouge, la consigne de la clim, ▶ sur fond bleu, le logo de la radio, le nom de la station, puis la température extérieure au-dessus de l'heure. C'est toujours une fenêtre native du thème, installée en RAM par la tâche `tSmegCp` à partir d'un fichier du Pi. Changer la disposition ne demande donc pas de reflasher.
+
+- **Pourquoi les flèches étaient invisibles :** le générateur de fenêtre écrivait les nœuds « picto » et « normal » avec le type 0. Le thème utilise 5 et 8, et le moteur ignore silencieusement un nœud mal typé. Une fois le type corrigé, les triangles du thème et le fond du bandeau s'affichent.
+- **Le logo :** le moteur graphique ne redimensionne pas les images. Le crochet réécrit donc `…/logo/Large/…` (280 px) en `…/logo/Small/…` (48 px), le temps de l'envoi au bandeau.
+
+![Consigne changée par le bandeau](captures/clim_par_bandeau_1218.png)
+
+**◀ ▶ pilotent la clim sans ouvrir son écran :** dans le test, trois clics depuis le mirror ont fait passer la consigne conducteur de 22,0 à 21,5. Deux obstacles ont été levés :
+- Les boutons doivent émettre les mêmes évènements que ceux de l'écran clim : appui, clic et relâché (2, 3 et 5).
+- `C_HMI_DisplayScreen::HandleTouchMess` ignore un appui destiné à un écran qui n'est pas affiché. Un crochet laisse passer ce seul cas pour l'écran principal de la clim (`C_HMI_CLIMATE_F1_Z0`).
+
+**L'onglet Internet ouvre le mirror** quel que soit le chemin : comodo, touche Internet, ou fin de marche arrière. Le crochet est placé en sortie de `C_HMI_ClientDesktopFsm::ShowApplication`. Quand le bureau passe à une autre appli, le mirror est fermé par `MenuPopupEnd`, la fermeture « officielle » qu'utilise la touche Audio. Des messages de fermeture fabriqués à la main n'atteignaient que le gestionnaire de menus du bureau. La méthode : `emu/wsl/trace_showapp.py`, `repack/patch_internet_mirror.py`.
+
+**Vérifié dans QEMU après installation complète du paquet :** crochets lus depuis le flash, comodo vers le mirror puis vers l'écran suivant, touches de façade, Aide interactive. **Pas encore vérifié en voiture :** la consigne affichée dans le bandeau (l'émulateur ne la remplit pas) et le logo d'une vraie station RDS.
+
 ## ✅ Vidéo native « voie GPU » dans la vraie voiture (paquet du 2026-12-11, essai du 2026-12-15)
 
 **Résultat :** Waze s'affiche dans le mirror du SMEG, avec le bandeau natif (radio, température extérieure, heure) en bas. Les images sont dessinées par le moteur graphique du SMEG lui-même, sans passer par le navigateur web.
