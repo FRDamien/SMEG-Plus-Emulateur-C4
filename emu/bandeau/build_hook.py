@@ -51,6 +51,12 @@ if 'logo' in inst:
 # EMPLACEMENT LIBRE (dernier du cache, jamais rempli par le crochet : clé 0xffffffff impossible) : un message
 # déposé là par le shell (telnet) est rejoué vers 8/62 comme les autres -> essai « voie GPU A » : action 0x13/0x27
 # (fond = fichier .pvr/.raw) vers le widget vidéo 7900. Adresse : *dr_test_api + 64 + 256*(NENT-1).
+# flèches ◀ ▶ du bandeau (18/12) : PNG du paquet (/SYSTEM/Data_base/smeg/), affichés par chemin (action 0x13) dans
+# les widgets image 7260 / 7060 ; aucun message de l'IHM ne les vise : leurs emplacements de cache sont PRÉCHARGÉS à
+# l'allocation du cache (INIT_CACHE) et rejoués à chaque ouverture du mirror. Clés 0xfffe000x jamais émises.
+FLECHES = [(7260, '/SYSTEM/Data_base/smeg/fleche_g.png'), (7060, '/SYSTEM/Data_base/smeg/fleche_d.png')]
+for k, (fi, _) in enumerate(FLECHES):
+    table.append((0xfffe0001 + k, 0, fi))
 table.append((0xffffffff, 0, 0))
 ASM = r"""
 entree:
@@ -79,13 +85,7 @@ entree:
     bctrl
     mr. r26, r3
     beq sortie
-    li r0, {TAILLE4}
-    mtctr r0
-    addi r9, r26, -4
-    li r0, 0
-raz:
-    stwu r0, 4(r9)
-    bdnz raz
+    .long 0xdead0005
     lis r9, {VAR_HA:#x}
     stw r26, {VAR_LO}(r9)
 pret:
@@ -152,8 +152,8 @@ boucle:
     li r0, 8
     stw r0, 4(r27)
     stw r9, 12(r27)
-    lwz r0, 16(r27)
-    cmpwi r0, 0
+    .long 0xdead0004
+    nop
     beq pas_cache
     lwz r8, 0xc(r28)
     cmplwi r8, {SLOT_MAX}
@@ -293,9 +293,15 @@ logo_avant:
     cmpwi r0, 2
     beqlr
     cmpwi r0, 0x11
-    bne l13
+    bne l0a
     lwz r12, 8(r11)
     cmpwi r12, {LOGO_INST}
+    blr
+l0a:
+    cmpwi r0, 0x0a
+    bne l13
+    lwz r12, 8(r11)
+    cmpwi r12, {FLOCON_INST}
     blr
 l13:
     cmpwi r0, 0x13
@@ -354,10 +360,65 @@ logo_apres:
     li r12, 0x65
     sth r12, 8(r7)
     blr
+cache_test:
+    lwz r0, 16(r27)
+    cmpwi r0, 0
+    bnelr
+    lwz r0, 8(r27)
+    cmpwi r0, 2
+    blr
+init_cache:
+    li r0, {TAILLE4}
+    mtctr r0
+    addi r9, r26, -4
+    li r0, 0
+ic_raz:
+    stwu r0, 4(r9)
+    bdnz ic_raz
+    lis r11, {PRE_HI:#x}
+    ori r11, r11, {PRE_LO:#x}
+ic_bloc:
+    lwz r10, 0(r11)
+    cmpwi r10, 0
+    beqlr
+    lwz r0, 4(r11)
+    mtctr r0
+    add r10, r26, r10
+    addi r10, r10, -4
+    addi r11, r11, 4
+ic_mot:
+    lwzu r0, 4(r11)
+    stwu r0, 4(r10)
+    bdnz ic_mot
+    addi r11, r11, 4
+    b ic_bloc
 """
 _ks = keystone.Ks(keystone.KS_ARCH_PPC, keystone.KS_MODE_PPC32 | keystone.KS_MODE_BIG_ENDIAN)
 LOGO_INST = list(inst['logo'].values())[0] if 'logo' in inst else 0x7fff
-code_logo = bytes(_ks.asm(re.sub(r'\br(\d{1,2})\b', r'\1', ASM_LOGO.format(LOGO_INST=LOGO_INST)), LOGO_AVANT)[0])
+# flocon de la température extérieure (22/4 instance 2000 -> bandeau) : visible seulement par grand froid ; l'IHM le
+# commande par l'action 0x0a (visibilité, 1 octet 1/0), acceptée pour ce seul widget (18/12). cache_test : n'écarte du
+# cache que le TEXTE vide (avant : tout message dont le mot 16 vaut 0, donc aussi « masquer »).
+FLOCON_INST = inst['temp_ext'].get('2000', 0x7ffe) if 'temp_ext' in inst else 0x7ffe
+_fmt = dict(LOGO_INST=LOGO_INST, FLOCON_INST=FLOCON_INST, TAILLE4=TAILLE4, PRE_HI=0, PRE_LO=0)
+_n_logo = len(_ks.asm(re.sub(r'\br(\d{1,2})\b', r'\1', ASM_LOGO.format(**_fmt)), LOGO_AVANT)[0])
+PRE = (LOGO_AVANT + _n_logo + 15) & ~15           # blocs préchargés : [décalage][nb mots][mots…] … [0]
+_pre = b''
+for k, (fi, chemin) in enumerate(FLECHES):
+    _p = chemin.encode('utf-16-be')
+    _m = struct.pack('>5I', 62, 8, 0x13, fi, len(_p)) + _p + b'\x00\x01'
+    assert len(_m) <= SLOT_MAX
+    _slot = struct.pack('>2I', len(_m), 16) + _m + b'\0' * (-len(_m) % 4)
+    _idx = next(i for i, t in enumerate(table) if t[0] == 0xfffe0001 + k)
+    _pre += struct.pack('>2I', 64 + 256 * _idx, len(_slot) // 4) + _slot
+_pre += b'\0' * 4
+_fmt.update(PRE_HI=PRE >> 16, PRE_LO=PRE & 0xffff)
+code_logo = bytes(_ks.asm(re.sub(r'\br(\d{1,2})\b', r'\1', ASM_LOGO.format(**_fmt)), LOGO_AVANT)[0])
+assert len(code_logo) == _n_logo
+code_logo = code_logo + b'\0' * (PRE - LOGO_AVANT - len(code_logo)) + _pre
+assert LOGO_AVANT + len(code_logo) <= 0x02d6e200, hex(LOGO_AVANT + len(code_logo))   # FERME_LOIN (RA3) au-delà
+CACHE_TEST = LOGO_AVANT + code_logo.index(bytes.fromhex('801b0010'))
+INIT_CACHE = CACHE_TEST + 24
+assert CACHE_TEST > LOGO_APRES if 'LOGO_APRES' in dir() else True
 LOGO_APRES = LOGO_AVANT + 4 * (ASM_LOGO.split('logo_apres:')[0].count('\n    '))
 assert code_logo[LOGO_APRES - LOGO_AVANT:LOGO_APRES - LOGO_AVANT + 4] == bytes.fromhex('80e10054'), 'logo_apres mal placé'
 assert LOGO_AVANT + len(code_logo) <= CAVE + 5352
@@ -392,7 +453,8 @@ for o in range(0, len(_cc), 4):
     if w == 0xdead0008: _cc[o:o + 4] = br(CLIM_CACHE + o, 0x026a463c, 0)
 code_cc = bytes(_cc)
 assert CLIM_CACHE + len(code_cc) <= CAVE + 5352
-CIBLES = {0xdead0000: (SMG + 4, 0), 0xdead0001: (CAVE3, 1), 0xdead0002: (LOGO_AVANT, 1), 0xdead0003: (LOGO_APRES, 1)}
+CIBLES = {0xdead0000: (SMG + 4, 0), 0xdead0001: (CAVE3, 1), 0xdead0002: (LOGO_AVANT, 1), 0xdead0003: (LOGO_APRES, 1),
+          0xdead0004: (CACHE_TEST, 1), 0xdead0005: (INIT_CACHE, 1)}
 for o in range(0, len(code), 4):
     w = struct.unpack('>I', code[o:o + 4])[0]
     if w in CIBLES: code[o:o + 4] = br(CAVE + o, *CIBLES[w])
@@ -645,6 +707,12 @@ minuteur:
             + cz('/PORTAL_RAMDISK_CACHE/smeg_a.raw', 48) + cz('/PORTAL_RAMDISK_CACHE/smeg_b.raw', 48) + cz('tSmegCp', 16))
     assert len(data) == 176
     for m in (ma, mb): assert len(m) <= 124; data += struct.pack('>I', len(m)) + m + b'\0' * (124 - len(m))
+    # chemin de la fenêtre du bandeau DANS LE PAQUET (18/12 : le Pi n'apporte plus que les images) : modèle de 40 o
+    # recopié sur la pile (0x10(r1)..0x37), signature du thème écrite en hexa à la place des X
+    FEN_MODELE = b'/SYSTEM/Data_base/smeg/fen_XXXXXXXX.bin\0'
+    assert len(FEN_MODELE) == 40
+    FENOFF = len(data); FENOFF4 = FENOFF - 4; HEXPOS = 0x10 + FEN_MODELE.index(b'X') - 1
+    data += FEN_MODELE
     DHI, DLO = DATA >> 16, DATA & 0xffff
     if COPIE:
         SPAWN = '''    lwz r0, 40(r26)
@@ -696,9 +764,10 @@ copieur:
     .long 0xdead0106
     mr. r25, r3
     beq c_fin
-c_monter:
     li r0, 0
     stw r0, 0x38(r1)
+    b c_attente
+c_monter:
     mr r3, r28
     addi r4, r28, 16
     addi r5, r28, 32
@@ -730,20 +799,16 @@ c_attente:
     cmpwi r3, 0
     beq c_lire_n
     addi r27, r3, 0x10
-    stw r26, 0x38(r1)
-    lis r12, 0x2f70
-    ori r12, r12, 0x692f
-    stw r12, 0x10(r1)
-    lis r12, 0x6665
-    ori r12, r12, 0x6e5f
-    stw r12, 0x14(r1)
-    lis r12, 0x2e62
-    ori r12, r12, 0x696e
-    stw r12, 0x20(r1)
-    li r12, 0
-    stb r12, 0x24(r1)
+    addi r9, r28, {FENOFF4}
+    addi r10, r1, 0xc
+    li r0, 10
+    mtctr r0
+cf_copie:
+    lwzu r0, 4(r9)
+    stwu r0, 4(r10)
+    bdnz cf_copie
     lwz r11, 0(r26)
-    addi r10, r1, 0x17
+    addi r10, r1, {HEXPOS}
     li r9, 8
     mtctr r9
 cf_hexa:
@@ -780,6 +845,7 @@ cf_chiffre:
     subf r0, r26, r23
     stw r0, 0(r27)
     stw r23, 0x3c(r1)
+    stw r26, 0x38(r1)
 c_lire_n:
     addi r3, r28, 48
     li r4, 0
@@ -955,6 +1021,7 @@ cc_ok:
         code4 = bytes(code4)
         assert all(struct.unpack('>I', code4[o:o + 4])[0] >> 16 != 0xdead for o in range(0, len(code4), 4))
         assert CAVE4 + len(code4) <= DATA and DATA + len(data) <= CAVE + 5352, (len(code4), hex(DATA + len(data)))
+        assert DATA + len(data) <= CLIM, (hex(DATA + len(data)), hex(CLIM))
         P3 = [{'addr': '%08x' % DATA, 'orig': rd(DATA, len(data)).hex(), 'new': data.hex(), 'note': 'copieur (données)'},
               {'addr': '%08x' % CAVE4, 'orig': rd(CAVE4, len(code4)).hex(), 'new': code4.hex(), 'note': 'copieur (code)'}] + P3
     P3_BR = [{'addr': '%08x' % TIMEREVENT, 'orig': '4e800020', 'new': br(TIMEREVENT, MINUTEUR, 0).hex(),

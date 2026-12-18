@@ -3,6 +3,24 @@
 Toutes les images sont des **captures de l'émulateur** (QEMU, firmware SMEG+ 5.43.A.R2, profil Citroën C4 Picasso II). Il n'y a aucune photo de voiture. Le firmware n'est pas fourni : chacun utilise son propre paquet de mise à jour.
 
 
+## Bandeau entièrement dans le SMEG, flèches colorées, liaison Wi-Fi avec le téléphone (paquet du 2026-12-19, émulateur)
+
+![Bandeau sans Pi](captures/bandeau_sans_pi_1219.png)
+
+La capture montre le mirror dans l'émulateur, **après un redémarrage sans le Pi** (aucun serveur NFS). Le bandeau est complet : ◀ rouge, consigne, ▶ bleu, logo radio, station, température extérieure et heure.
+
+- **Le Pi n'apporte plus que l'image du téléphone.** La fenêtre du bandeau (`fen_<signature du thème>.bin`) et deux PNG de flèches sont ajoutés à `system.bin` (`repack/slim_c4.py --smeg`) et installés sous `/SYSTEM/Data_base/smeg/`. La tâche tSmegCp lit la fenêtre là, avant le premier `nfsMount`, et retente tant que l'installation échoue.
+- **Les flèches sont des PNG affichés par chemin**, par l'action 0x13, la même que les logos radio. Elles sont posées sous des boutons transparents (évènements 2/3/5). Les deux messages sont préchargés dans le cache du crochet au démarrage, puis rejoués à chaque ouverture du mirror. Sens : ◀ rouge = monter, ▶ bleu = baisser ; ◀ ◀ ▶ donne 22,0 → 22,5.
+- **Flocon :** le crochet laisse passer l'action 0x0a (visibilité) pour la seule image du flocon. Le SMEG l'affiche donc ou la cache lui-même (seulement par temps froid) ; elle n'est plus affichée en permanence. Le cache garde aussi les messages « masquer », que l'ancien test « mot nul = vide » jetait.
+- **Vérifié :** installation complète avec un partage du Pi vide, puis redémarrage sans Pi. Comodo, Audio, Réglages et Aide interactive fonctionnent comme le 18/12.
+- **Côté téléphone (SmegMirror) :**
+  - le point d'accès Wi-Fi est allumé et surveillé (TetheringManager, type Wi-Fi, par le shell Shizuku) ;
+  - l'appli est fermée avant d'être lancée sur l'écran virtuel : sinon Android ramène sa tâche existante sur l'écran du téléphone ;
+  - le clavier s'affiche sur l'écran virtuel (`setDisplayImePolicy` LOCAL, comme scrcpy) ;
+  - téléphone verrouillé, l'appli continue de tourner et de répondre au tactile.
+- **Côté Pi :** le Wi-Fi n'est plus coupé en voiture. Débit mesuré en Wi-Fi : 7 images RAW 800×360 par seconde (≈ 4 Mo/s), contre 0,53 en partage USB.
+- **Pas encore fait :** le tactile sur l'image du téléphone (voie native).
+
 ## L'onglet Internet devient le mirror, avec un bandeau d'après la maquette (paquet du 2026-12-18, émulateur)
 
 ![Bandeau maquette](captures/bandeau_maquette_1218.png)

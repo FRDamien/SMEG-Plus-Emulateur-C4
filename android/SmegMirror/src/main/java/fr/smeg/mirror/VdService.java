@@ -91,7 +91,7 @@ public class VdService extends Binder {
                 return true;
             case T_TETHER:
                 reply.writeNoException();
-                reply.writeString(BtTether.ensure());
+                reply.writeString(BtTether.ensure() + " ; " + BtTether.ensureAp());
                 return true;
         }
         return false;

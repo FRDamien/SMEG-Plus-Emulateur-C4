@@ -230,7 +230,7 @@ def _tar_entete(modele, nom, taille):
     return bytes(h)
 
 
-def logos_radio(z, dossier, log):
+def logos_radio(z, dossier, log, smeg=None):
     """Logos radio : on ne garde que la France, on ajoute/remplace les logos de `dossier` (Large/Medium/Small/FR_*.png
     + logos_recuperes.csv « PI;nom;fichier;… », PI multiples séparés par |) et on réécrit RadioLogo.sqlite
     (table PI_Logo_List : ID, CC, PI, Logo — l'autoradio associe le code PI RDS reçu au fichier).
@@ -273,6 +273,15 @@ def logos_radio(z, dossier, log):
     for rel, data in sorted(nouveaux.items()):
         n = LOGO + rel
         sortie.append(_tar_entete(modele, n, len(data)) + data + b'\0' * (-len(data) % 512)); contenu[n] = data
+    # fichiers du bandeau du mirror (18/12) : fenêtres fen_<signature du thème>.bin + flèches PNG, installés sous
+    # /SYSTEM/Data_base/smeg/ et lus par le SMEG lui-même (tSmegCp, crochet) : le Pi n'apporte que les images.
+    if smeg:
+        for f in sorted(os.listdir(smeg)):
+            if f.endswith(('.bin', '.png')):
+                n, data = 'Data_base/smeg/' + f, open(os.path.join(smeg, f), 'rb').read()
+                assert n not in contenu
+                sortie.append(_tar_entete(modele, n, len(data)) + data + b'\0' * (-len(data) % 512)); contenu[n] = data
+                log('bandeau : /SYSTEM/%s (%d o)' % (n, len(data)))
     manquants = [f for f in utiles if not any(k.endswith('/' + f) for k in contenu)]
     if manquants:
         raise SystemExit('logos référencés mais absents : %s' % manquants)
@@ -304,7 +313,7 @@ def logos_radio(z, dossier, log):
 
 
 # ------------------------------------------------------------------ construction
-def construire(source, sortie, log=print, langues=('FrenchFr', 'EnglishGb'), logos=None):
+def construire(source, sortie, log=print, langues=('FrenchFr', 'EnglishGb'), logos=None, smeg=None):
     z = zipfile.ZipFile(source)
     gardes = {i.filename[len(P):] for i in z.infolist() if not i.is_dir() and classer(i.filename[len(P):])[0]}
     petits = {}
@@ -319,8 +328,10 @@ def construire(source, sortie, log=print, langues=('FrenchFr', 'EnglishGb'), log
     modifies = {}
     if langues:
         modifies = reduire_tts(z, langues, log)
+    if smeg and not logos:
+        raise SystemExit('--smeg demande --logos (même réécriture de system.bin)')
     if logos:
-        modifies.update(logos_radio(z, logos, log))
+        modifies.update(logos_radio(z, logos, log, smeg))
     petits.update(modifies)
 
     # *_ctrl.bin de second niveau (racine du paquet)
@@ -463,6 +474,7 @@ def main():
     ap.add_argument('--verifier', action='store_true', help='source = paquet réduit à revérifier')
     ap.add_argument('--logos', help='dossier de logos radio FR (Large/Medium/Small + logos_recuperes.csv) : '
                     'logos étrangers retirés, logos FR ajoutés, RadioLogo.sqlite réécrite')
+    ap.add_argument('--smeg', help='dossier des fichiers du bandeau (fen_*.bin, *.png) -> /SYSTEM/Data_base/smeg/')
     ap.add_argument('--voix', default='FrenchFr,EnglishGb',
                     help="langues des voix gardées (défaut FrenchFr,EnglishGb ; 'toutes' = archive d'origine)")
     a = ap.parse_args()
@@ -471,7 +483,7 @@ def main():
     elif a.inventaire or not a.sortie:
         inventaire(a.source)
     else:
-        construire(a.source, a.sortie, langues=None if a.voix == 'toutes' else tuple(a.voix.split(',')), logos=a.logos)
+        construire(a.source, a.sortie, langues=None if a.voix == 'toutes' else tuple(a.voix.split(',')), logos=a.logos, smeg=a.smeg)
         verifier(a.sortie)
 
 

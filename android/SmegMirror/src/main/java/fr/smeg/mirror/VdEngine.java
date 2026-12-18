@@ -136,11 +136,17 @@ final class VdEngine {
         if (vd == null) { stop(); throw new IllegalStateException("createVirtualDisplay a renvoyé null"); }
         displayId = vd.getDisplay().getDisplayId();
         Log.i(TAG, "écran virtuel " + w + "x" + h + "/" + dpi + " id=" + displayId);
+        imeLocal(displayId);
 
         encoder = new Thread(new Runnable() { public void run() { encodeLoop(); } }, "vd-jpeg");
         encoder.start();
 
         if (component != null && component.length() > 0) {
+            // Waze déjà ouvert sur le téléphone : « am start --display » ramène sa tâche existante sur l'écran
+            // du TÉLÉPHONE au lieu de l'écran virtuel (signalé le 18/12 : « l'écran apparaît sur mon téléphone et
+            // non sur le mirror »). On le ferme d'abord pour qu'il démarre sur l'écran virtuel.
+            if (component.indexOf('/') > 0)
+                Log.i(TAG, "fermeture avant lancement : " + exec("am", "force-stop", component.substring(0, component.indexOf('/'))));
             // --windowingMode 1 = FULLSCREEN (sinon HyperOS met l'appli en fenêtre flottante).
             launchResult = exec("am", "start", "--display", String.valueOf(displayId),
                     "--windowingMode", "1", "-n", component);
@@ -148,6 +154,26 @@ final class VdEngine {
             launched = component;
         }
         return displayId;
+    }
+
+    /**
+     * Clavier sur l'écran virtuel (18/12 : « le clavier n'apparaît pas » : Android l'ouvrait sur l'écran du
+     * téléphone). IWindowManager.setDisplayImePolicy(id, DISPLAY_IME_POLICY_LOCAL = 0), comme scrcpy
+     * --display-ime-policy=local ; propre à cet écran, rien à remettre à l'arrêt (écran supprimé).
+     */
+    private static void imeLocal(int id) {
+        try {
+            Object b = Class.forName("android.os.ServiceManager").getMethod("getService", String.class).invoke(null, "window");
+            Object wm = Class.forName("android.view.IWindowManager$Stub").getMethod("asInterface", android.os.IBinder.class).invoke(null, b);
+            if (Build.VERSION.SDK_INT >= 31) {
+                wm.getClass().getMethod("setDisplayImePolicy", int.class, int.class).invoke(wm, id, 0);
+            } else {
+                wm.getClass().getMethod("setShouldShowIme", int.class, boolean.class).invoke(wm, id, true);
+            }
+            Log.i(TAG, "clavier : affiché sur l'écran virtuel " + id);
+        } catch (Throwable e) {
+            Log.e(TAG, "clavier sur l'écran virtuel", e);
+        }
     }
 
     /** Composant lancé sur l'écran virtuel, fermé (force-stop) à l'arrêt. */
